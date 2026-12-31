@@ -12,10 +12,11 @@ import android.view.View
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TurnKind
+import cn.anitabi.navigator.core.model.requiresBaiduTiles
 import cn.anitabi.navigator.core.navigation.RouteLine
 import cn.anitabi.navigator.core.routing.TourOptimizer
 import cn.anitabi.navigator.ui.map.MapLibreRuntime
-import cn.anitabi.navigator.ui.navigation.activeLegIndex
+import cn.anitabi.navigator.ui.navigation.activeLeg
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.Style
@@ -54,14 +55,26 @@ internal class GlanceMap(context: Context, private val palette: OverlayPalette) 
     private var leg: TourLeg? = null
     private var metersPerPixel = 1.0
 
+    val hasMapContent get() = !closed && leg != null
+
     fun release() {
         closed = true
+        clearLeg()
+    }
+
+    private fun clearLeg() {
+        state = null
+        leg = null
+        maneuver = null
+        line = RouteLine(emptyList())
         discard()
+        invalidate()
     }
 
     private fun discard() {
-        snapshotter?.cancel()
+        val pending = snapshotter
         snapshotter = null
+        pending?.cancel()
         still = null
         centered = null
         awaiting = false
@@ -75,9 +88,9 @@ internal class GlanceMap(context: Context, private val palette: OverlayPalette) 
 
     fun follow(reading: NavigationRuntimeState) {
         if (closed) return
-        val plan = reading.plan ?: return
+        // No snapshot, projected turn marker or even untextured schematic for a Baidu leg.
+        val part = reading.glanceMapLeg() ?: return clearLeg()
         state = reading
-        val part = plan.legs.getOrNull(activeLegIndex(plan, reading)) ?: return
         if (leg !== part) {
             leg = part
             line = RouteLine(part.geometry)
@@ -200,3 +213,6 @@ internal class GlanceMap(context: Context, private val palette: OverlayPalette) 
 
     private fun GeoPoint.latLng() = LatLng(latitude, longitude)
 }
+
+internal fun NavigationRuntimeState.glanceMapLeg(): TourLeg? =
+    plan?.let { activeLeg(it, this) }?.takeUnless { it.requiresBaiduTiles }

@@ -152,7 +152,10 @@ class AppSettingsStore(context: Context) : TelemetryConsentStore, BaiduLocationC
         internal const val PREFERENCE_ANALYTICS_CONSENT = "analytics_consent"
         internal const val PREFERENCE_CRASHLYTICS_CONSENT = "crashlytics_consent"
         internal const val PREFERENCE_BAIDU_ROUTE_CONSENT = "baidu_route_consent"
-        internal const val PREFERENCE_BAIDU_STREET_CONSENT = "baidu_street_basemap_consent"
+        // Both debug APKs can replace one another. The old key was a simulation-only decision.
+        internal val PREFERENCE_BAIDU_STREET_CONSENT =
+            if (cn.anitabi.navigator.BuildConfig.BUILD_TYPE == "basemapLive") "baidu_live_street_consent_v1"
+            else "baidu_street_basemap_consent"
         internal const val PREFERENCE_BAIDU_LOCATION_CONSENT = "baidu_location_consent"
         internal const val LEGACY_AMAP_PRIVACY_CONSENT_VERSION = "amap_privacy_consent_version"
         internal const val PREFERENCE_BACKGROUND_TIP_SEEN = "background_tip_seen"

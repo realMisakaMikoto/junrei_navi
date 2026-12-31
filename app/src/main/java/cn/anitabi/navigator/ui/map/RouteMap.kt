@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,6 +46,7 @@ import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.placesInOrder
+import cn.anitabi.navigator.core.model.requiresBaiduTiles
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -79,6 +81,7 @@ internal data class RouteMapContent(
 ) {
     /** The colours of the rides, worked out once and not on every step of the user. */
     val paints: TripPaints by lazy { TripPaints(legs) }
+    val hasBaiduLeg = legs.any { it.requiresBaiduTiles }
 }
 
 /** A planned route, or null when its legs or coordinate system do not match the map. */
@@ -210,6 +213,17 @@ internal fun RouteMap(
 
     Box(modifier) {
         val view = LocalRouteMapHost.current.render(page, Modifier.fillMaxSize().onFingers(onTouch, onMoved))
+        if (!page.customStops && content.hasBaiduLeg && view?.baiduTiles != true && room.isOpen) {
+            Surface(
+                Modifier.align(Alignment.TopCenter).padding(padding).padding(top = Space.m),
+                shape = MaterialTheme.shapes.medium,
+                color = LocalAppColors.current.surface,
+                shadowElevation = 2.dp,
+            ) {
+                Text(RouteMapCopy.BAIDU_TILES_REQUIRED, Modifier.padding(horizontal = Space.m, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium, color = LocalAppColors.current.ink)
+            }
+        }
         if (view?.session?.isPlaced == true) {
             if (view.stops != null) {
                 if (stopOverlay != null) {

@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.design.MapToolMinimum
 
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.requiresBaiduTiles
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -42,7 +43,7 @@ internal fun mapGuidance(
     val isUnderWay = state.isRunning && !isAtStop && progressState != NavigationState.NEXT_STOP
     return MapGuidance(
         location = state.currentLocation,
-        framing = framing(plan, isHeadingUp, isOnFoot(plan, state, now)),
+        framing = framing(plan, isHeadingUp && !plan.streetNorthUp(legIndex), isOnFoot(plan, state, now)),
         legIndex = legIndex,
         position = state.routePosition.takeIf { isUnderWay },
         isApproximate = state.isLocationApproximate,
@@ -70,9 +71,17 @@ private fun framing(plan: TourPlan, isHeadingUp: Boolean, isOnFoot: Boolean): Fo
     else -> followFraming(plan.mode, isHeadingUp)
 }
 
+/** Only the flat north-up street camera is calibrated. Keep drawing the user's heading and leave
+ * the saved orientation untouched for the next leg. This never selects a routing provider or map. */
+internal fun TourPlan.streetNorthUp(
+    leg: Int,
+    installed: Boolean = cn.anitabi.navigator.BuildConfig.APP_STREETS,
+) = installed && legs.getOrNull(leg)?.requiresBaiduTiles == true
+
 /** Whether the map can go round with the user, and the button for it is there. */
 internal fun canTurnMap(plan: TourPlan, state: NavigationRuntimeState, kind: NavigationKind, now: Instant): Boolean =
-    state.isRunning && (kind == NavigationKind.ROAD || kind == NavigationKind.TRANSIT && isOnFoot(plan, state, now))
+    state.isRunning && (kind == NavigationKind.ROAD || kind == NavigationKind.TRANSIT && isOnFoot(plan, state, now)) &&
+        !plan.streetNorthUp(activeLegIndex(plan, state))
 
 private fun overviewLegs(plan: TourPlan, kind: NavigationKind, legIndex: Int, isInHand: Boolean): IntRange = when {
     !isInHand || legIndex !in plan.legs.indices -> IntRange.EMPTY

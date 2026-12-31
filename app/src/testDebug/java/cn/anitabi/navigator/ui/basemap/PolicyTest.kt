@@ -61,6 +61,24 @@ class PolicyTest {
         assertTrue(decide(zoom = Double.NaN).stopCurrent)
     }
 
+    @Test fun baiduRoutePrefersEligibleStreetInHoldBandButCannotOverrideSafeguards() {
+        val route = Interaction(baiduRoute = true)
+        fun at(access: Access = grants, area: Coverage = Coverage.INSIDE, zoom: Double = 12.0) =
+            decide(global, access, zoom, area, Scene.WALK_PREVIEW, route).target
+        assertEquals(street, at())
+        assertEquals(global, at(zoom = 11.0))
+        assertEquals(global, at(grants.copy(enabled = false)))
+        assertEquals(global, at(grants.copy(consent = null)))
+        assertEquals(global, at(grants.copy(requestsBounded = false)))
+        assertEquals(global, at(grants.copy(hasMaps = true)))
+        assertEquals(global, at(area = Coverage.MIXED))
+        assertEquals(global, at(area = Coverage.UNKNOWN))
+        assertNull(at(area = Coverage.SPECIAL))
+        assertEquals(global, decide(global, zoom = 12.0, scene = Scene.DISCOVERY, interaction = route).target)
+        assertEquals(global, decide(global, zoom = 16.0, scene = Scene.WALK_FOLLOW,
+            interaction = route.copy(forceGlobal = true, sameFollowLeg = true)).target)
+    }
+
     @Test fun thresholdsHaveAHistoryBandAndFollowNeverOutranksPermissionOrArea() {
         for (value in listOf(11.001, 12.0, 12.999)) {
             assertEquals(street, decide(zoom = value).target)

@@ -20,6 +20,18 @@ import org.junit.Test
 
 /** What the buttons on the map ask of it. */
 class NavigationMapGuidanceTest {
+    @Test
+    fun onlyBaiduLegsInTheStreetBuildNeedTheNorthUpCamera() {
+        val baidu = plan.legs.first().copy(provider = cn.anitabi.navigator.core.model.MapProvider.BAIDU)
+        val mixed = plan.copy(legs = listOf(baidu, plan.legs.last()))
+        assertTrue(mixed.streetNorthUp(0, installed = true))
+        assertFalse(mixed.streetNorthUp(0, installed = false))
+        assertFalse(mixed.streetNorthUp(1, installed = true))
+        assertFalse(mixed.streetNorthUp(2, installed = true))
+        val legacy = mixed.copy(legs = listOf(plan.legs.first().copy(source = "Baidu transit")))
+        assertTrue(legacy.streetNorthUp(0, installed = true))
+    }
+
     private val plan = with(NavigationFixtures) { plan(legs = listOf(leg(start, a, a.id), leg(a, b, b.id))) }
     private val onTheWay = NavigationFixtures.running(plan, NavigationState.NAVIGATING)
         .copy(currentLocation = GeoPoint(1.0, 1.0))

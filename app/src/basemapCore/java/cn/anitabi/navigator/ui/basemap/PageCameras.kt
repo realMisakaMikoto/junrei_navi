@@ -34,6 +34,27 @@ internal fun DiscoveryCameraPosition.routePose(): RoutePose =
 
 internal fun MapInsetsPx.padding() = DiscoveryMapPadding(left, top, right, bottom)
 
+/** Camera backpressure only. A gliding user marker can publish a pose every display frame.
+ * Keep the latest nearby centre until the in-flight view responds. A jump or a new zoom needs
+ * its own immediate coverage check. No location or guidance input is ever altered here.
+ */
+internal class FollowUpdates {
+    private var queued: DiscoveryCameraPosition? = null
+
+    fun offer(camera: BusinessCamera, target: DiscoveryCameraPosition, pending: Boolean): DiscoveryCameraPosition? {
+        queued = null
+        val current = camera.position
+        if (current == target) return null
+        if (!pending || current.zoom != target.zoom || current.bearing != target.bearing ||
+            current.tilt != target.tilt || !camera.layout.content.contains(camera.project(target.center))) return target
+        queued = target
+        return null
+    }
+
+    fun take(): DiscoveryCameraPosition? = queued.also { queued = null }
+    val waiting get() = queued != null
+}
+
 internal fun RouteMapContent.scene(guided: Boolean, legIndex: Int?): Scene {
     val active = legs.getOrNull(legIndex ?: 0)?.mode
     return when {

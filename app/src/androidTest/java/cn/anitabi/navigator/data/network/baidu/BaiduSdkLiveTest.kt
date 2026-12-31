@@ -50,7 +50,7 @@ class BaiduSdkLiveTest {
 
     @Suppress("DEPRECATION")
     private fun checkSetup(kind: String) {
-        assumeTrue(BuildConfig.BUILD_TYPE != "basemap")
+        assumeTrue(!BuildConfig.BUILD_TYPE.startsWith("basemap"))
         assumeTrue(InstrumentationRegistry.getArguments().getString("baiduLive") == kind)
         assertTrue("Missing Android AK", BuildConfig.BAIDU_API_KEY_CONFIGURED)
         val info = app.packageManager.getApplicationInfo(app.packageName, PackageManager.GET_META_DATA)

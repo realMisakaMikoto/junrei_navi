@@ -20,7 +20,9 @@ internal fun interface DiscoveryMapHost {
     )
 }
 
-internal val LocalDiscoveryMapHost = staticCompositionLocalOf<DiscoveryMapHost> { MapLibreDiscoveryHost }
+internal val LocalDiscoveryMapHost = staticCompositionLocalOf<DiscoveryMapHost> {
+    cn.anitabi.navigator.ui.basemap.appDiscoveryMaps
+}
 
 internal fun DiscoveryMapState.resize(w: Int, h: Int, events: DiscoveryMapEvents) {
     if (width != w || height != h) events.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)

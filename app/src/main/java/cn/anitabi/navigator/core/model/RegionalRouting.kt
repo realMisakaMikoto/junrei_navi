@@ -14,7 +14,7 @@ enum class TerritoryRegion {
 }
 
 /**
- * Who planned a route, or whose rules a trip follows. The app draws every route on its one WGS-84 map.
+ * Who planned a route, or whose rules a trip follows. Rendering rights are checked per leg.
  */
 @Serializable
 enum class MapProvider {
@@ -66,5 +66,11 @@ private val PUBLIC_TRANSPORT_MODES = setOf(TravelMode.TRANSIT, TravelMode.WALK)
 
 /** AMAP is only valid in stored plans, never as a new route destination. */
 internal val MapProvider.isDomestic: Boolean get() = this == MapProvider.BAIDU || this == MapProvider.AMAP
+
+/** A saved trip may have legs from different providers. Historical imports sometimes carry
+ * the source label but omit the provider (which deserializes as GOOGLE). Never infer rights
+ * to draw a line from its CRS, the trip header, or the country visible on the screen. */
+internal val TourLeg.requiresBaiduTiles: Boolean
+    get() = provider == MapProvider.BAIDU || source.contains("Baidu", ignoreCase = true) || "百度" in source
 
 internal val MapProvider.currentProvider: MapProvider get() = if (this == MapProvider.AMAP) MapProvider.BAIDU else this

@@ -58,6 +58,13 @@ class ApprovedTerritoryClassifier private constructor(
     private val mainland = features.filter { it.region == TerritoryRegion.MAINLAND_CHINA }
     private val outsideMainland = features.filter { it.region != TerritoryRegion.MAINLAND_CHINA }
 
+    /** Only after full schema, review and checksum validation. No nearshore expansion or routing decision. */
+    internal fun visitPolygons(visit: (TerritoryRegion, List<GeoPoint>, List<List<GeoPoint>>) -> Unit) {
+        for (feature in features) for (polygon in feature.polygons) {
+            visit(feature.region, polygon.outer.points(), polygon.holes.map { it.points() })
+        }
+    }
+
     override fun classify(point: GeoPoint): TerritoryRegion? {
         val region = classifyByPolygons(point)
         if (region != TerritoryRegion.OTHER) return region
@@ -423,7 +430,7 @@ private data class MetadataLink(val name: String, val normalized: JsonObject)
 
 private class RegionFeature(
     val region: TerritoryRegion,
-    private val polygons: List<TerritoryPolygon>,
+    val polygons: List<TerritoryPolygon>,
 ) {
     private val bounds = TerritoryBounds.union(polygons.map { it.outer.bounds })
 
@@ -484,6 +491,8 @@ private class TerritoryRing(positions: List<TerritoryCoordinate>) {
     val bounds = TerritoryBounds.enclosing(positions)
     private val longitudes = DoubleArray(positions.size) { positions[it].longitude }
     private val latitudes = DoubleArray(positions.size) { positions[it].latitude }
+
+    fun points() = List(latitudes.size) { GeoPoint(latitudes[it], longitudes[it]) }
 
     // Segment i joins positions i and i + 1. Its interval is the latitude range onSegment accepts, which also holds
     // every latitude where the crossing test can flip (min <= latitude < max).

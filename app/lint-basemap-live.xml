@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- The live manifest removes these three components. The APK audit rejects any of them
+         being reinstated. Ordinary debug and release lint still check all three. -->
+    <issue id="NotificationPermission">
+        <ignore path="**/cn/anitabi/navigator/navigation/NavigationService.kt" />
+        <ignore path="**/cn/anitabi/navigator/navigation/ExternalNavigationService.kt" />
+        <ignore path="**/cn/anitabi/navigator/navigation/NavigationRestoreReceiver.kt" />
+    </issue>
+    <issue id="ForegroundServiceType">
+        <ignore path="**/cn/anitabi/navigator/navigation/NavigationService.kt" />
+        <ignore path="**/cn/anitabi/navigator/navigation/ExternalNavigationService.kt" />
+    </issue>
+</lint>

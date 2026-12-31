@@ -222,9 +222,9 @@ class AppContainer internal constructor(
     internal val baiduSdk: BaiduSdkSession = BaiduSdkSession(AndroidBaiduInitializer(appContext), ::baiduPermitted)
     private fun baiduPermitted(use: BaiduUse): Boolean = BuildConfig.BAIDU_API_KEY_CONFIGURED && when (use) {
         BaiduUse.ROUTE -> baiduRouteConsent.agreed.value == true
-        BaiduUse.STREET -> BuildConfig.BUILD_TYPE == "basemap" && baiduStreetConsent.agreed.value == true
+        BaiduUse.STREET -> (BuildConfig.APP_STREETS || BuildConfig.BUILD_TYPE == "basemapLive") &&
+            baiduStreetConsent.agreed.value == true
     }
-
     internal val baiduStreetConsent by lazy {
         BaiduPurposeConsent(
             appSettingsStore.baiduStreetConsent(), appSettingsStore::setBaiduStreetConsent,
@@ -233,13 +233,16 @@ class AppContainer internal constructor(
     }
     private val baiduSearch = BaiduAndroidSearch(
         baiduSdk,
-        status = if (BuildConfig.DEBUG) { status ->
+        status = if (BuildConfig.DEBUG && BuildConfig.BUILD_TYPE != "basemapLive") { status ->
             if (status.startsWith("auth=") || status.startsWith("readyMs=") || status.startsWith("result=")) {
                 android.util.Log.d("RouteTiming", "baidu $status")
             }
         } else null,
     )
-    internal val baiduRouteConsent = BaiduRouteConsent(
+    // A one-shot walk in the live lab neither reads nor writes any previous routing choice.
+    internal val baiduRouteConsent = if (BuildConfig.BUILD_TYPE == "basemapLive") BaiduRouteConsent(
+        null, { true }, baiduSearch::withdraw, dispatcher = kotlinx.coroutines.Dispatchers.Main.immediate,
+    ) else BaiduRouteConsent(
         appSettingsStore.baiduRouteConsent(), appSettingsStore::setBaiduRouteConsent, baiduSearch::withdraw,
         dispatcher = kotlinx.coroutines.Dispatchers.Main.immediate,
     )
@@ -272,6 +275,7 @@ class AppContainer internal constructor(
         },
         ownServer = { ownServerRoutes },
     )
+    internal val roadDirections by lazy { BackendRoadRoutingProvider(routesApi) }
     val transitLiveApi: TransitLiveApi = SelectedTransitLiveApi(
         source = appSettingsStore::routeSource,
         official = {
@@ -292,7 +296,7 @@ class AppContainer internal constructor(
     val appUpdater = cn.anitabi.navigator.update.createAppUpdater(appContext)
     private val chineseLineColors by lazy { ChineseLineColors.load { assetPath -> appContext.assets.open(assetPath) } }
     val tourPlanner = TourPlanner(
-        roadProvider = roadProviderOverride ?: BackendRoadRoutingProvider(routesApi),
+        roadProvider = roadProviderOverride ?: roadDirections,
         transitProvider = transitProviderOverride ?: BackendTransitJourneyProvider(
             routesApi,
             chineseLines = { chineseLineColors },

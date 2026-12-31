@@ -283,9 +283,12 @@ fun AppShell(
         }
         composable(AppRoutes.SETTINGS) {
             val routeAgreed by container.baiduRouteConsent.agreed.collectAsStateWithLifecycle()
+            val streetAgreed by container.baiduStreetConsent.agreed.collectAsStateWithLifecycle()
             val baidu = container.liveLocation.baidu
             var baiduAgreed by remember(baidu) { mutableStateOf(baidu.consent() == true) }
             SettingsScreen(
+                baiduStreetEnabled = (streetAgreed == true).takeIf { cn.anitabi.navigator.BuildConfig.APP_STREETS },
+                onBaiduStreetChange = container.baiduStreetConsent::change,
                 baiduRouteEnabled = (routeAgreed == true).takeIf { baidu.available },
                 onBaiduRouteChange = container.baiduRouteConsent::change,
                 baiduLocationEnabled = baiduAgreed.takeIf { baidu.available },

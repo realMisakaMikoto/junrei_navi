@@ -46,6 +46,8 @@ internal data class Interaction(
     val forceGlobal: Boolean = false,
     /** Only while following the same leg. Leave false on entry, leg change and return from overview. */
     val sameFollowLeg: Boolean = false,
+    /** Only a preference within an already eligible area, never evidence of territory or consent. */
+    val baiduRoute: Boolean = false,
 ) {
     val busy get() = touching || animating || cardMoving
 }
@@ -87,6 +89,7 @@ internal object BasemapPolicy {
         }
         val locked = following && interaction.sameFollowLeg && current != null
         val reason = when {
+            interaction.baiduRoute && scene in routeScenes && zoom > 11.0 -> Reason.STREET
             locked -> Reason.FOLLOW
             zoom >= 13.0 -> Reason.STREET
             zoom <= 11.0 -> Reason.WIDE
@@ -100,4 +103,6 @@ internal object BasemapPolicy {
         // Crossing a scale threshold alone never invalidates the old, still permitted map.
         return Decision(target, current != null && (target == null || current == Engine.GLOBAL && global == null), reason)
     }
+
+    private val routeScenes = setOf(Scene.WALK_PREVIEW, Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT)
 }

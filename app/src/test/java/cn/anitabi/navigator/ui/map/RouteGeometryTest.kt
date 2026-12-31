@@ -5,11 +5,16 @@ import cn.anitabi.navigator.core.model.CoordinateSystem
 import cn.anitabi.navigator.core.model.EndPolicy
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.core.model.NavigationProgress
+import cn.anitabi.navigator.core.model.NavigationState
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.RouteObjective
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
+import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.navigation.glanceMapLeg
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,10 +24,23 @@ class RouteGeometryTest {
     private val to = GeoPoint(11.0, 21.0)
 
     @Test
-    fun `legs of the trip provider are drawn`() {
+    fun `provider consistency and permission to draw are separate`() {
         MapProvider.entries.forEach { provider ->
             assertNull(routeGeometryMismatch(plan(provider, leg(provider))))
         }
+    }
+
+    @Test
+    fun `glance rejects the active Baidu leg even in a mixed historical plan`() {
+        val first = leg(MapProvider.AMAP)
+        val second = leg(MapProvider.BAIDU)
+        val mixed = plan(MapProvider.AMAP, first).copy(legs = listOf(first, second, first.copy(source = "百度地图")))
+        fun reading(index: Int) = NavigationRuntimeState(mixed,
+            NavigationProgress(mixed.id, legIndex = index, state = NavigationState.NAVIGATING))
+        assertEquals(first, reading(0).glanceMapLeg())
+        assertNull(reading(1).glanceMapLeg())
+        assertNull(reading(2).glanceMapLeg())
+        assertNull(NavigationRuntimeState().glanceMapLeg())
     }
 
     @Test

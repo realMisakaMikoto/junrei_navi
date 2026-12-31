@@ -170,6 +170,15 @@ jobs:
           python3 .github/scripts/audit-baidu-sdk.py --variant basemap --apk app/build/outputs/apk/basemap/app-basemap.apk \
             --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
 
+      # Compile the installed hosts without any service approval, device AK, or paid network test.
+      - name: Build the street map fallback and check the installed SDK set
+        run: |
+          ./gradlew -PANITABI_STREET_MAPS=true :app:assembleDebug :app:assembleDebugAndroidTest \
+            --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' --stacktrace
+          python3 .github/scripts/audit-baidu-sdk.py --variant streetDebug --require-16k \
+            --apk app/build/outputs/apk/debug/app-debug.apk \
+            --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+
   emulator-smoke:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     needs: build-apks

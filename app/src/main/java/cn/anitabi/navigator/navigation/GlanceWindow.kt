@@ -79,13 +79,14 @@ internal class GlanceWindow(
         val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         // A floating window has its own lifecycle. Never start a second provider or take a
         // snapshot of a street map while the experimental pages can be on a different source.
-        val map = if (BuildConfig.BUILD_TYPE == "basemap") null else GlanceMap(context, palette)
-        val instruction = if (map == null) label(26f, 2, true).apply {
+        val map = if (BuildConfig.BUILD_TYPE.startsWith("basemap")) null else GlanceMap(context, palette)
+        val instruction = label(26f, 2, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(54), dp(8))
-        } else null
+        }
         val header = FrameLayout(context).apply {
-            addView(map ?: instruction, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            if (map != null) addView(map, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(instruction, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             setOnClickListener { actions.onCollapse() }
             contentDescription = "收起导航小窗，可拖动移位"
             actions.dragToMove(this)
@@ -131,8 +132,11 @@ internal class GlanceWindow(
                 detail.text = glance.detail
                 detail.visibility = if (glance.detail.isEmpty()) View.GONE else View.VISIBLE
                 footer.contentDescription = "${glance.words}。返回完整导航"
-                instruction?.text = glance.chip
                 map?.follow(state)
+                val showMap = map?.hasMapContent == true
+                map?.visibility = if (showMap) View.VISIBLE else View.GONE
+                instruction.visibility = if (showMap) View.GONE else View.VISIBLE
+                instruction.text = glance.chip
             }
 
             override fun release() { map?.release() }

@@ -38,6 +38,23 @@ class PageCamerasTest {
         for (point in points) assertTrue(layout.content.contains(camera.project(point)))
     }
 
+    @Test fun nearbyFollowFramesCoalesceWhileAJapanJumpAndManualFramingTakePriority() {
+        val camera = BusinessCamera(SampleScene.shanghai, layout, 1)
+        val updates = FollowUpdates()
+        val fixes = (1..50).map { camera.position.copy(center = here.copy(longitude = here.longitude + it * .000001)) }
+        for (fix in fixes) assertNull(updates.offer(camera, fix, pending = true))
+        assertEquals(fixes.last(), updates.take())
+        assertNull(updates.take())
+        assertNull(updates.offer(camera, camera.position, pending = false))
+        assertEquals(fixes.first(), updates.offer(camera, fixes.first(), pending = false))
+        updates.offer(camera, fixes.last(), pending = true)
+        val japan = camera.position.copy(center = GeoPoint(35.66, 139.67))
+        assertEquals(japan, updates.offer(camera, japan, pending = true))
+        assertFalse(updates.waiting)
+        val overview = camera.position.copy(zoom = 10f)
+        assertEquals(overview, updates.offer(camera, overview, pending = true))
+    }
+
     @Test fun asymmetricCardAndRotationPreserveTheFollowAnchor() {
         val camera = BusinessCamera(DiscoveryCameraPosition(here, 17f, 90f), layout, 22)
         val follow = camera.snapshot(SampleScene.stop, here, Scene.WALK_FOLLOW)

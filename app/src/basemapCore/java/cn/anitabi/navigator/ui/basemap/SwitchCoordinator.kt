@@ -41,7 +41,11 @@ internal data class ViewRequest(
  * One instance per visible page. Lease identity distinguishes two pages even when their counters match.
  * The caller cancels any pending work before projecting a new command on a worker, then submits its result.
  */
-internal class SwitchCoordinator(private val host: MapHost, private val now: () -> Long) {
+internal class SwitchCoordinator(
+    private val host: MapHost,
+    private val firstGlobalMs: Long = TIMEOUT_MS,
+    private val now: () -> Long,
+) {
     private var serial = 0L
     private var intent = 0L
     private var lastAccess: Access? = null
@@ -49,13 +53,21 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
     private var decision: Decision? = null
     private var stableSince = 0L
     private var started = 0L
+    private var hasMounted = false
+    private var mountTimeout = TIMEOUT_MS
     private var handoff: CameraSnapshot? = null
     private var ready: Alignment? = null
     private var measured: Alignment? = null
     private var appliedAt = 0L
     private var confirmed: Frame? = null
+    private var pressed: Frame? = null
+    // The first global texture may still be loading when the card finishes measuring. Keep the
+    // texture only, with no frame, input or callbacks, until we recheck access and the next target.
+    private var unplacedGlobal: Frame? = null
     private var closed = false
-    private val retryAfter = mutableMapOf<Engine, Long>()
+    private data class Backoff(val until: Long, val cause: Reason)
+    private val retryAfter = mutableMapOf<Engine, Backoff>()
+    private fun cooling(engine: Engine?) = retryAfter[engine]?.takeIf { now() < it.until }
     var active: Frame? = null
         private set
     var candidate: Frame? = null
@@ -66,15 +78,40 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         private set
     var holdingPrevious = false
         private set
-    val selectable get() = !holdingPrevious && active != null && confirmed == active && request?.interaction?.busy == false
+    val selectable get() = pressed == null && !holdingPrevious && active != null && confirmed == active &&
+        request?.interaction?.busy == false
     val waitingForFrame get() = !holdingPrevious && active != null && confirmed != active && request?.interaction?.busy == false
+    val switching get() = candidate != null || decision?.target?.let {
+        it != active?.view?.engine && cooling(it) == null
+    } == true
     val idleRemainingMs get() = (IDLE_MS - (now() - stableSince)).coerceAtLeast(0L)
-    val remainingMs get() = (TIMEOUT_MS - (now() - if (candidate == null) appliedAt else started)).coerceAtLeast(0L)
+    val remainingMs get() = if (candidate == null) (TIMEOUT_MS - (now() - appliedAt)).coerceAtLeast(0L)
+        else (mountTimeout - (now() - started)).coerceAtLeast(0L)
     fun accepts(frame: Frame) = selectable && frame == active
+
+    /** A stationary tap on the sole, settled view needs no camera or fresh tile request. Any
+     * real movement, permission change, layout or independent command invalidates this shortcut. */
+    fun press(frame: Frame?): Boolean {
+        if (frame == null || !accepts(frame) || switching || candidate != null) return false
+        pressed = frame
+        ++intent
+        return true
+    }
+
+    fun lift(frame: Frame?): Boolean {
+        val start = pressed ?: return false
+        pressed = null
+        return frame == start && accepts(start)
+    }
 
     /** Synchronous touch-down / command / resize boundary, before asynchronous coverage work. */
     fun interrupt(): Long {
         if (closed) return intent
+        pressed = null
+        if (active == null && candidate?.view?.engine == Engine.GLOBAL) {
+            unplacedGlobal = candidate
+            candidate = null
+        }
         discardCandidate()
         request = null
         decision = null
@@ -86,6 +123,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
     fun submit(next: ViewRequest, expectedIntent: Long = intent) {
         if (closed || expectedIntent != intent || next.coverage.version != next.snapshot.camera.version || next == request) return
         val previous = request
+        pressed = null
         discardCandidate()
         stableSince = now()
         val sameAccess = lastAccess == next.access
@@ -97,7 +135,22 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         val choice = BasemapPolicy.decide(next.scene, next.access, next.coverage.forEngine(current), current,
             next.snapshot.camera.position.zoom.toDouble(), next.interaction)
         decision = choice
-        reason = choice.reason
+        reason = cooling(choice.target)?.cause ?: choice.reason
+        val opening = unplacedGlobal
+        unplacedGlobal = null
+        if (opening != null) {
+            if (sameAccess && opening.theme == next.theme && choice.target == Engine.GLOBAL &&
+                cooling(Engine.GLOBAL) == null) {
+                val fresh = frame(opening.view, next)
+                handoff = next.snapshot
+                candidate = fresh
+                started = now()
+                reason = Reason.LOADING
+                safely(fresh) { host.apply(fresh, next.snapshot) }
+                return
+            }
+            host.release(opening.view)
+        }
         // Do not send an unsafe zoom, even briefly. Retain only a previously proven frame that
         // the worker rechecked with current margins. Revocation, flights and resize still stop it.
         val shown = active
@@ -123,10 +176,11 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
 
     /** Called at rest, on a deadline or on the next display frame after proof, never as proof itself. */
     fun tick() {
+        if (pressed != null) return
         val next = request ?: return
         val loading = candidate
         if (loading != null) {
-            if (now() - started >= TIMEOUT_MS) {
+            if (now() - started >= mountTimeout) {
                 fail(loading, Reason.TIMEOUT)
             } else if (ready != null && !next.interaction.busy) {
                 val old = active
@@ -141,7 +195,9 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
                     ready = null
                     lastElapsedMs = now() - started
                     if (old != null) host.release(old.view)
-                    reason = decision!!.reason
+                    // A working fallback must not advertise the failed candidate as ready.
+                    val requested = requireNotNull(decision)
+                    reason = cooling(requested.target)?.cause ?: requested.reason
                 }
             }
             return
@@ -152,10 +208,10 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         }
         var target = decision?.target ?: return
         if (target == active?.view?.engine) return
-        if (now() < (retryAfter[target] ?: 0L)) {
+        if (cooling(target) != null) {
             if (active != null || target == Engine.GLOBAL || !next.access.globalAllowed) return
             target = Engine.GLOBAL
-            if (now() < (retryAfter[target] ?: 0L)) return
+            if (cooling(target) != null) return
         }
         if (next.interaction.busy) return
         if ((active != null || target == Engine.MAINLAND) && idleRemainingMs > 0L) return
@@ -164,6 +220,10 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
         val frame = frame(MapLease(target, ++serial), next)
         handoff = snapshot
         candidate = frame
+        // Only the very first global texture has no previous renderer and may have a cold cache.
+        // Every handoff, every street attempt and every fallback still has the three-second budget.
+        mountTimeout = if (!hasMounted && target == Engine.GLOBAL) firstGlobalMs else TIMEOUT_MS
+        hasMounted = true
         started = now()
         reason = Reason.LOADING
         safely(frame) { host.mount(frame, snapshot) }
@@ -197,7 +257,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
 
     fun fail(frame: Frame, cause: Reason = Reason.FAILED) {
         if (closed || request == null || frame != candidate && frame != active) return
-        retryAfter[frame.view.engine] = now() + COOLDOWN_MS
+        retryAfter[frame.view.engine] = Backoff(now() + COOLDOWN_MS, cause)
         reason = cause
         if (frame == candidate) {
             lastElapsedMs = now() - started
@@ -214,6 +274,8 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
     fun background() {
         if (closed) return
         interrupt()
+        unplacedGlobal?.let { host.release(it.view) }
+        unplacedGlobal = null
         dropActive()
         reason = Reason.BACKGROUND
     }
@@ -238,6 +300,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
 
     private fun dropActive() {
         val discarded = active
+        pressed = null
         holdingPrevious = false
         active = null
         confirmed = null
@@ -258,6 +321,7 @@ internal class SwitchCoordinator(private val host: MapHost, private val now: () 
     companion object {
         const val IDLE_MS = 200L
         const val TIMEOUT_MS = 3_000L
+        const val COLD_GLOBAL_MS = 10_000L
         const val COOLDOWN_MS = 30_000L
     }
 }

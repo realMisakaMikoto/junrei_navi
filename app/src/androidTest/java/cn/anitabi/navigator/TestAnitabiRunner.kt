@@ -22,7 +22,7 @@ class TestAnitabiRunner : AndroidJUnitRunner() {
         context: Context,
     ): Application = super.newApplication(
         classLoader,
-        TestAnitabiApplication::class.java.name,
+        if (BuildConfig.BUILD_TYPE == "basemapLive") className else TestAnitabiApplication::class.java.name,
         context,
     )
 }

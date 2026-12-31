@@ -6,6 +6,7 @@
 .idea/
 .android-sdk/
 local.properties
+local.properties.txt
 app/google-services.json
 app/src/main/assets/approved_regions/
 build/

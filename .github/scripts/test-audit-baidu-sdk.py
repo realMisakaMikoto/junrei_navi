@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the signed Android artifact checks. No account or device needed."""
 import importlib.util
+import struct
 from pathlib import Path
 import sys
 import unittest
@@ -21,6 +22,69 @@ LAB = DEBUG.replace("cn.anitabi.navigator", "cn.anitabi.navigator.baidutest")
 
 
 class AuditTests(unittest.TestCase):
+    def test_installed_streets_require_the_right_role_and_real_hosts(self):
+        network = ('<uses-permission android:name="android.permission.INTERNET"/>'
+                   '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>')
+        classes = audit.REQUIRED | audit.APP_MAPS
+        for source, role, other in ((MANIFEST, "streetRelease", "streetDebug"), (DEBUG, "streetDebug", "streetRelease")):
+            xml = source.replace("</manifest>", network + "</manifest>")
+            audit.verify(xml, classes, role)
+            for wrong in (other, "debug", "release", "basemapLive", "basemap"):
+                with self.assertRaises(ValueError):
+                    audit.verify(xml, classes, wrong)
+            for missing in audit.APP_MAPS:
+                with self.assertRaises(ValueError):
+                    audit.verify(xml, classes - {missing}, role)
+            for extra in audit.NAV_CLASSES | {audit.LAB_ACTIVITY, "Lcn/anitabi/navigator/ui/basemap/StudyMap;",
+                                              "Lcom/baidu/navisdk/foo/Route;"}:
+                with self.assertRaises(ValueError):
+                    audit.verify(xml, classes | {extra}, role)
+            for extra in ('<provider android:name="com.baidu.Startup"/>', '<activity android:name=".ui.basemap.BasemapActivity"/>'):
+                with self.assertRaises(ValueError):
+                    audit.verify(xml.replace(SERVICE, SERVICE + extra), classes, role)
+            with self.assertRaises(ValueError):
+                audit.verify(source, classes, role)
+
+    def test_installed_streets_need_native_sdk_and_one_reviewed_region_in_release(self):
+        base = ["lib/arm64-v8a/libBaiduMapSDK_base_v9.so"]
+        maps = base + ["lib/arm64-v8a/libBaiduMapSDK_map_v9.so"]
+        audit.verify_libraries(maps + [audit.REGION], False, street=True, require_region=True)
+        audit.verify_libraries(maps, False, street=True)
+        for files in (maps, base + [audit.REGION], maps + [audit.REGION, audit.REGION],
+                      maps + [audit.REGION, "lib/arm64-v8a/libapp_BaiduNaviApplib.so"]):
+            with self.assertRaises(ValueError):
+                audit.verify_libraries(files, False, street=True, require_region=True)
+
+    def test_live_test_is_isolated_from_both_other_apk_roles(self):
+        internet = '<uses-permission android:name="android.permission.INTERNET"/>'
+        network = '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>'
+        xml = LAB.replace(SERVICE, "").replace("</manifest>", internet + network + "</manifest>")
+        classes = audit.REQUIRED | audit.MAP_CLASSES | {audit.LIVE_GATE}
+        audit.verify(xml, classes, "basemapLive")
+        for alternate in (xml.replace(internet, ""), xml.replace(network, ""),
+                          xml.replace("</application>", SERVICE + "</application>"),
+                          xml.replace("</application>", '<service android:name="cn.anitabi.navigator.navigation.NavigationService"/></application>'),
+                          xml.replace("</application>", '<receiver android:name="cn.anitabi.navigator.navigation.NavigationRestoreReceiver"/></application>'),
+                          xml.replace(".baidutest", ""), xml.replace("true", "false")):
+            with self.assertRaises(ValueError):
+                audit.verify(alternate, classes, "basemapLive")
+        for role in ("basemap", "debug", "release"):
+            with self.assertRaises(ValueError):
+                audit.verify(xml, classes, role)
+        with self.assertRaises(ValueError):
+            audit.verify(xml, classes - {audit.LIVE_GATE}, "basemapLive")
+        for item in audit.NAV_CLASSES:
+            with self.assertRaises(ValueError):
+                audit.verify(xml, classes | {item}, "basemapLive")
+            with self.assertRaises(ValueError):
+                audit.verify(DEBUG, audit.REQUIRED | {item}, "debug")
+        for permission in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION",
+                           "SYSTEM_ALERT_WINDOW", "CAMERA", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE",
+                           "REQUEST_INSTALL_PACKAGES", "FOREGROUND_SERVICE_LOCATION", "CHANGE_WIFI_STATE"):
+            extra = f'<uses-permission-sdk-23 android:name="android.permission.{permission}"/>'
+            with self.assertRaises(ValueError):
+                audit.verify(xml.replace("</manifest>", extra + "</manifest>"), classes, "basemapLive")
+
     def test_offline_lab_has_its_own_role_no_implicit_release_bypass(self):
         lab = audit.REQUIRED | audit.MAP_CLASSES
         audit.verify(DEBUG, audit.REQUIRED, "debug")
@@ -47,7 +111,8 @@ class AuditTests(unittest.TestCase):
 
     def test_lab_rejects_network_location_and_initializers(self):
         for permission in ("INTERNET", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION",
-                           "ACCESS_BACKGROUND_LOCATION", "REQUEST_INSTALL_PACKAGES"):
+                           "ACCESS_BACKGROUND_LOCATION", "REQUEST_INSTALL_PACKAGES",
+                           "SYSTEM_ALERT_WINDOW", "MANAGE_OVERLAY_PERMISSION", "CHANGE_WIFI_STATE", "RECEIVE_BOOT_COMPLETED"):
             for tag in ("uses-permission", "uses-permission-sdk-23"):
                 extra = f'<{tag} android:name="android.permission.{permission}"/>'
                 with self.assertRaises(ValueError):
@@ -65,6 +130,27 @@ class AuditTests(unittest.TestCase):
         for files, lab in (([], True), (base + maps, False), (base + maps[:1], True), (base, True)):
             with self.assertRaises(ValueError):
                 audit.verify_libraries(files, lab)
+
+    def test_live_map_rejects_every_native_navigation_library(self):
+        base = ["lib/arm64-v8a/libBaiduMapSDK_base_v9.so"]
+        maps = base + ["lib/arm64-v8a/libBaiduMapSDK_map_v9.so"]
+        audit.verify_libraries(maps + [audit.REGION], True, True)
+        for lib in ("BaiduMapSDK_map_for_bikenavi_v9", "BaiduMapSDK_map_for_navi_v9", "app_BaiduNaviApplib"):
+            with self.assertRaises(ValueError):
+                audit.verify_libraries(maps + [f"lib/arm64-v8a/lib{lib}.so"], True, True)
+
+    def test_elf_alignment_is_not_zip_alignment(self):
+        elf = bytearray(176)
+        elf[:6] = b"\x7fELF\x02\x01"
+        struct.pack_into("<Q", elf, 32, 64)
+        struct.pack_into("<HH", elf, 54, 56, 2)
+        for offset in (64, 120):
+            struct.pack_into("<I", elf, offset, 1)
+            struct.pack_into("<Q", elf, offset + 48, 16384)
+        self.assertTrue(audit.supports_16k(elf))
+        struct.pack_into("<Q", elf, 168, 4096)
+        self.assertFalse(audit.supports_16k(elf))
+        self.assertFalse(audit.supports_16k(elf[:64]))
 
     def test_synthetic_lab_must_not_include_the_routing_asset(self):
         base = ["lib/arm64-v8a/libBaiduMapSDK_base_9.so"]

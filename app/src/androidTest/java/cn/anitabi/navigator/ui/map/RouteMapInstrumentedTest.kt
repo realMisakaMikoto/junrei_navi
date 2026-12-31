@@ -122,6 +122,7 @@ class RouteMapInstrumentedTest {
             }
             val map = show(navigation = true)
             awaitInSight(map)
+            awaitInput()
             val camera = awaitRest(map)
             val at = composeRule.runOnIdle {
                 val p = map.projection.toScreenLocation(LatLng(palace.coordinate.latitude, palace.coordinate.longitude))
@@ -208,7 +209,7 @@ class RouteMapInstrumentedTest {
         awaitInSight(map)
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertDoesNotExist()
 
-        drag()
+        drag(map)
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertIsDisplayed()
         val left = composeRule.runOnIdle { map.cameraPosition }
         composeRule.runOnIdle { card = LOWER_CARD }
@@ -225,7 +226,7 @@ class RouteMapInstrumentedTest {
         card = CARD
         val upright = show()
         awaitInSight(upright)
-        drag()
+        drag(upright)
         val left = composeRule.runOnIdle { upright.cameraPosition }
 
         isOnItsSide = true
@@ -241,7 +242,7 @@ class RouteMapInstrumentedTest {
         card = CARD
         val map = show()
         awaitInSight(map)
-        drag()
+        drag(map)
         val left = composeRule.runOnIdle { map.cameraPosition }
         val view = composeRule.runOnIdle { nativeView() as MapView }
 
@@ -265,7 +266,7 @@ class RouteMapInstrumentedTest {
         val upright = show()
         val close = followFraming(TravelMode.WALK, isHeadingUp = false).zoom
         awaitCamera(upright) { it.zoom > close - .01 }
-        drag()
+        drag(upright)
         val left = composeRule.runOnIdle {
             assertEquals(GuidanceView.FREE, guidance?.view)
             assertEquals("the finger came down and has left again", listOf(true, false), touches)
@@ -283,6 +284,7 @@ class RouteMapInstrumentedTest {
         guidance = guiding(GuidanceView.OVERVIEW)
         val map = show()
         awaitInSight(map)
+        awaitInput()
         val whole = awaitRest(map)
 
         composeRule.onNodeWithTag(MAP).performTouchInput { doubleClick(Offset(width / 2f, height / 4f)) }
@@ -301,6 +303,7 @@ class RouteMapInstrumentedTest {
         val map = show()
         val close = followFraming(TravelMode.WALK, isHeadingUp = false).zoom
         awaitCamera(map) { it.zoom > close - .01 }
+        awaitInput()
 
         composeRule.onNodeWithTag(MAP).performTouchInput {
             down(0, Offset(width * .4f, height * .3f))
@@ -316,8 +319,23 @@ class RouteMapInstrumentedTest {
         composeRule.runOnIdle { assertTrue("The user walks on alone", map.cameraPosition.showsTheSameAs(left)) }
     }
 
+    /** The camera can be positioned while the first texture is still disabled behind the loading view.
+     * Touches beginning then must not be passed through to a view that becomes ready mid-gesture. */
+    private fun awaitInput() {
+        val opening = composeRule.runOnIdle { nativeView() }
+        composeRule.waitUntil(10_000) {
+            composeRule.runOnIdle {
+                assertSame("The opening map must stay attached", opening, nativeView())
+                val parent = opening.parent as android.view.ViewGroup
+                opening.isShown && opening.isEnabled && parent.getChildAt(parent.childCount - 1) === opening
+            }
+        }
+    }
+
     /** Pulls the map to the left and lets go of it where it is. */
-    private fun drag() {
+    private fun drag(map: MapLibreMap) {
+        awaitInput()
+        val before = composeRule.runOnIdle { map.cameraPosition }
         val (corner, size) = composeRule.runOnIdle {
             val view = nativeView()
             val onScreen = IntArray(2).also(view::getLocationOnScreen)
@@ -325,6 +343,10 @@ class RouteMapInstrumentedTest {
         }
         val start = corner + Offset(size.x * .8f, size.y * .3f)
         NativeTouch.drag(start, start - Offset(size.x * .6f, 0f))
+        // Native touch delivery finishes before the worker's coverage check and the new camera.
+        // Prove the map itself moved before checking the button, a card change or restoration.
+        awaitCamera(map) { !it.showsTheSameAs(before) }
+        awaitRest(map)
     }
 
     /** A position without a direction, so that the sensors of the device have no part in it. */
@@ -393,6 +415,10 @@ class RouteMapInstrumentedTest {
 
     private fun awaitMap(): MapLibreMap {
         var ready: MapLibreMap? = null
+        // The first render waits for key storage and the offline library off the UI thread.
+        composeRule.waitUntil(10_000) {
+            composeRule.runOnIdle { NativeMap.attached(root).isNotEmpty() }
+        }
         composeRule.runOnIdle {
             (nativeView() as MapView).getMapAsync { map ->
                 map.addOnCameraMoveListener { zooms += map.cameraPosition.zoom }
