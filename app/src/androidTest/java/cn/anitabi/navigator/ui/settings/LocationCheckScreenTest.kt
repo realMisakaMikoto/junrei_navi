@@ -173,7 +173,7 @@ class LocationCheckScreenTest {
                 )
             }
         }
-        val title = "大陆街道自动切换到百度地图"
+        val title = "在中国大陆范围内自动使用百度地图"
         fun toggle() {
             composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(title))
             composeRule.letButtonsSettle()
@@ -182,6 +182,7 @@ class LocationCheckScreenTest {
         }
         toggle()
         composeRule.onNodeWithTag("baidu-street-consent").assertIsDisplayed()
+        composeRule.onNodeWithText("整幅地图和必要的边距", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("不用").performClick()
         composeRule.runOnIdle { assertEquals(emptyList<Boolean>(), decisions) }
         toggle()

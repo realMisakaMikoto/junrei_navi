@@ -264,6 +264,32 @@ class BusinessPagesInstrumentedTest {
         rule.onNodeWithTag("page-step").assertTextContains("3 / 7", substring = true)
     }
 
+    @Test fun navigationZoomAtTheEdgeKeepsTheMapButAPanCanLeaveTheArea() {
+        open(StudyPage.FOLLOW)
+        ready(Engine.MAINLAND)
+        val map = rule.runOnIdle { host.deck.owner }
+        val mask = StudyMap.coverage()
+        val unsafe = mutableListOf<ViewVersion>()
+        rule.runOnIdle {
+            host.deck.onStreetCommand = { shot ->
+                val bounds = shot.camera.footprint(64f * shot.camera.layout.density)
+                if (mask.classify(bounds) != Coverage.INSIDE) unsafe += shot.camera.version
+            }
+            host.zoom(9f - host.position.zoom)
+        }
+        ready(Engine.MAINLAND)
+        rule.runOnIdle {
+            assertSame(map, host.deck.owner)
+            assertTrue(host.position.zoom in 9.01f..15.99f)
+            val atLimit = requireNotNull(host.currentCamera)
+            assertEquals(Coverage.INSIDE, mask.classify(atLimit.footprint(64f * atLimit.layout.density)))
+            host.place(host.position.copy(center = requireNotNull(SampleScene.find("沼津")).center))
+        }
+        ready(Engine.GLOBAL)
+        rule.runOnIdle { assertTrue(unsafe.isEmpty()) }
+        rule.onNodeWithTag("page-step").assertTextContains("1 / 7", substring = true)
+    }
+
     @Test fun discoveryKeepsIndexDraftAndFilterAndRejectsOldViewportOnDirectJapanSearch() {
         open(StudyPage.DISCOVERY)
         click("go-田子坊")

@@ -82,6 +82,8 @@ internal data class MapGuidance(
     val overviewMargins: PaddingValues = PaddingValues(FRAME_MARGIN),
     /** How often the user has asked for the overview: once more brings it back although the map is on it. */
     val overviewRequest: Int = 0,
+    /** The trip remains active while the user drags, checks the whole route or waits for a fix. */
+    val navigating: Boolean = false,
 )
 
 private const val HEADING_MILLIS = 250

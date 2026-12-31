@@ -32,7 +32,7 @@ internal data class SampleSettings(
     val anchor: PilgrimagePoint? = null,
     val followLeg: Int? = null,
     val cardMoving: Boolean = false,
-    val baiduRoute: Boolean = false,
+    val navigating: Boolean = false,
 )
 
 internal data class SampleStatus(
@@ -75,7 +75,6 @@ internal class SampleController(
     private var pendingQuestion = false
     private var lastCamera: BusinessCamera? = null
     private var down: Frame? = null
-    private var following: Int? = null
     private val followUpdates = FollowUpdates()
     private val followTick = Runnable {
         if (foreground && !touching && !flight && settings?.followLeg != null && page.selectable && !page.switching) {
@@ -84,6 +83,7 @@ internal class SampleController(
     }
     private var moved = false
     private var flight = false
+    private var pendingZoomOut = false
     var onMovedByUser: () -> Unit = {}
     var onTouchStart: () -> Unit = {}
     val currentCamera get() = camera()
@@ -137,7 +137,7 @@ internal class SampleController(
                 Scene.SAMPLE, Scene.DISCOVERY -> if (live) 0f else rotation
                 else -> 0f
             }
-            camera()?.let { move(it.move(from, to, delta, turn).position) }
+            camera()?.let { move(it.move(from, to, delta, turn).position, manual = true) }
         }, end = {
             touching = false
             if (!moved && page.lift(down)) publish() else evaluate()
@@ -156,15 +156,11 @@ internal class SampleController(
         if (value == old) return
         settings = value
         if (old?.enabled != value.enabled || old.consent != value.consent ||
-            old.simulateTimeout != value.simulateTimeout || old.scene != value.scene) {
+            old.simulateTimeout != value.simulateTimeout || old.scene != value.scene || old.navigating != value.navigating) {
             accessVersion++
             down = null
-            following = null
         }
-        if (old?.followLeg != value.followLeg || old?.baiduRoute != value.baiduRoute) {
-            following = null
-            followUpdates.take()
-        }
+        if (old?.followLeg != value.followLeg || old?.navigating != value.navigating) followUpdates.take()
         deck.simulateTimeout = value.simulateTimeout
         if (!value.enabled || value.consent != true || value.scene == Scene.PICK_EMPTY) stopStreet()
         if (old?.padding != value.padding) sizeChanged() else evaluate()
@@ -173,7 +169,6 @@ internal class SampleController(
     private fun stopStreet() {
         trial?.authorize(null)
         work?.cancel()
-        following = null
         if (page.active?.view?.engine == Engine.MAINLAND) page.background() else page.interrupt()
         publish()
     }
@@ -254,8 +249,8 @@ internal class SampleController(
         hasMaps = null
         offlineRevision = null
         lastCamera = null
-        following = null
         flight = false
+        pendingZoomOut = false
         work?.cancel()
         offlineWatch?.cancel()
         deck.removeCallbacks(tick)
@@ -280,10 +275,14 @@ internal class SampleController(
 
     private fun camera() = layout?.let { BusinessCamera(position, it, revision) }
 
-    private fun move(next: DiscoveryCameraPosition, forceGlobal: Boolean = false) {
+    private fun move(next: DiscoveryCameraPosition, forceGlobal: Boolean = false, manual: Boolean = false) {
         position = next
         revision++
-        onPosition(next)
+        // A pinch may send several moves before the worker finishes checking the last one.
+        // Compare against the last checked camera, even when the final touch delta is zero.
+        pendingZoomOut = manual && settings?.navigating == true && page.active?.view?.engine == Engine.MAINLAND &&
+            lastCamera?.let { next.zoom < it.position.zoom } == true
+        if (!pendingZoomOut) onPosition(next)
         evaluate(forceGlobal)
     }
 
@@ -334,7 +333,7 @@ internal class SampleController(
         val centre = camera.layout.content.center
         deck.gestures?.cancel()
         touching = false
-        move(camera.move(centre, centre, delta).position)
+        move(camera.move(centre, centre, delta).position, manual = true)
     }
 
     fun disable() {
@@ -346,8 +345,11 @@ internal class SampleController(
         publish()
     }
 
+    private fun margins(camera: BusinessCamera) = if (live) MainlandCoverage.margins(camera)
+        else Margins(128f * density, 64f * density)
+
     private fun evaluate(forceGlobal: Boolean = false) {
-        val camera = camera() ?: return
+        val requested = camera() ?: return
         val config = settings ?: return
         if (!foreground || hasMaps == null) return
         work?.cancel()
@@ -357,34 +359,34 @@ internal class SampleController(
         val sweptFrom = lastCamera.takeIf { page.active?.view?.engine == Engine.MAINLAND }
         val busy = touching || flight || config.cardMoving
         pendingQuestion = false
-        val wide = live && camera.position.zoom <= 11f
-        val requireGlobal = forceGlobal || flight || wide
+        val requireGlobal = forceGlobal || flight
         work = scope.launch {
-            val coverage = when {
-                trial == null -> requireNotNull(simulation).check(camera, Margins(128f * density, 64f * density), sweptFrom)
-                // An overview/flight never requests a Baidu viewport. Always hand it to the existing
-                // global renderer before the first camera command.
-                wide || flight -> CoverageResult(camera.version, Coverage.UNKNOWN, Coverage.UNKNOWN)
-                else -> trial.coverage().check(camera, MainlandCoverage.margins(camera), sweptFrom)
+            val index = simulation ?: if (flight) null else trial?.coverage()
+            val camera = if (pendingZoomOut && config.navigating && !requireGlobal && sweptFrom != null && index != null) {
+                index.limitZoomOut(sweptFrom, requested, ::margins)
+            } else requested
+            val coverage = index?.check(camera, sweptFrom, ::margins)
+                ?: CoverageResult(camera.version, Coverage.UNKNOWN, Coverage.UNKNOWN)
+            if (pendingZoomOut) {
+                pendingZoomOut = false
+                position = camera.position
+                onPosition(position)
             }
+            val snapshot = camera.snapshot(config.anchor, camera.position.center.takeIf { config.followLeg != null },
+                config.scene)
             val access = access(config, camera)
-            val onStreet = page.active?.view?.engine == Engine.MAINLAND
-            val eligible = !requireGlobal && access.enabled && !access.hasMaps && access.online &&
-                config.scene in access.scenes && access.sdkAvailable && access.channelAllowed &&
-                access.keyBound && access.requestsBounded && coverage.forEngine(page.active?.view?.engine) == Coverage.INSIDE
-            if (eligible && access.consent == true && (onStreet || coverage.entry == Coverage.INSIDE)) {
-                trial?.authorize(camera, offlineRevision)
-            }
-            val snapshot = camera.snapshot(config.anchor, camera.position.center.takeIf { config.followLeg != null }, config.scene)
-            page.submit(ViewRequest(snapshot, coverage, access, scene = config.scene, interaction = Interaction(
+            val request = ViewRequest(snapshot, coverage, access, interaction = Interaction(
                 touching = touching, animating = flight, cardMoving = config.cardMoving, forceGlobal = requireGlobal,
-                sameFollowLeg = following != null && following == config.followLeg,
-                baiduRoute = live && config.baiduRoute,
-            )), intent)
+            ))
+            if (trial != null && request.decide(page.active?.view?.engine).target == Engine.MAINLAND) {
+                trial.authorize(camera, offlineRevision)
+            }
+            page.submit(request, intent)
             if (!page.holdingPrevious) lastCamera = camera
-            pendingQuestion = !busy && eligible && config.consent == null && coverage.entry == Coverage.INSIDE &&
-                (camera.position.zoom >= 13f || config.baiduRoute && camera.position.zoom > 11f) &&
-                config.scene != Scene.PICK_EMPTY
+            // Ask only when consent is the sole missing condition for a fresh entry. This
+            // hypothetical decision never grants the SDK a camera or changes stored consent.
+            pendingQuestion = !busy && config.consent == null &&
+                request.decide(null, access.copy(consent = true)).target == Engine.MAINLAND
             publish()
             if (busy) return@launch
             // Handler delays use uptime, the coordinator measures elapsed time. An early wake
@@ -438,10 +440,6 @@ internal class SampleController(
                     publish()
                 }
             }
-        }
-        if (page.selectable && page.candidate == null && page.reason in setOf(Reason.STREET, Reason.WIDE, Reason.FOLLOW) &&
-            (page.active?.view?.engine == Engine.MAINLAND || page.reason != Reason.STREET)) {
-            following = settings?.followLeg
         }
         val value = status
         deck.coverMessage(value, layout)

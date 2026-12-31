@@ -58,6 +58,7 @@ internal fun mapGuidance(
             controls = controlInsets,
         ),
         overviewRequest = overviewRequest,
+        navigating = state.isInHand && progressState != NavigationState.COMPLETED,
     )
 }
 

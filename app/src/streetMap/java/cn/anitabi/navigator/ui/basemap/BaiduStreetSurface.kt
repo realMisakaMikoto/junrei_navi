@@ -60,6 +60,7 @@ internal class NativeFrames {
     var mismatch = 0
     var matched = 0
     var corrected = 0
+    var rechecked = 0
     var released = 0
     var loadMs = -1L
     var tileMs = -1L
@@ -115,6 +116,7 @@ internal class BaiduStreetSurface(
     private var firstTile = false
     @Volatile private var issued: Frame? = null
     @Volatile private var rendered: Frame? = null
+    private var pendingRead: Runnable? = null
     private var renderFinished = false
     private var paddingVersion = -1L
     override val copyright: String? get() = if (loaded && !destroyed) map.mapCopyrightInfo else null
@@ -209,6 +211,7 @@ internal class BaiduStreetSurface(
     }
 
     override fun apply(frame: Frame, snapshot: CameraSnapshot, correction: Alignment?) {
+        cancelRead()
         verified = null
         if (correction == null) {
             anchor = snapshot.pixel
@@ -245,20 +248,48 @@ internal class BaiduStreetSurface(
     /** SDK 9.0.4 can deliver a first-tile callback without a positive valid-data callback.
      * A negative signal always wins. Source readiness is scoped to this view, rendered to this
      * command. Neither onMapLoaded nor a bare render callback proves that tiles are present. */
-    private fun finish() {
+    private fun finish(previous: Alignment? = null, rechecking: Boolean = false) {
         val frame = issued ?: return
-        if (rendered != frame || current != frame || destroyed || !loaded || !installed || !renderFinished) return
+        if (pendingRead != null || rendered != frame || current != frame || destroyed ||
+            !loaded || !installed || !renderFinished) return
         val actual = map.mapStatus ?: return
         if (!trial.permits(snapshot, zoom, anchor)) return
         stats.mismatch = mismatch(actual)
+        if (stats.mismatch != 0) {
+            rendered = null
+            return
+        }
+        if (validData == false || (!firstTile && validData != true)) return
         val measurement = snapshot.measure(::project)
         stats.lastAlignment = measurement
-        if (stats.mismatch != 0 || validData == false || (!firstTile && validData != true)) return
+        if (!trial.projection.usableReading(snapshot, zoom, anchor, measurement, previous)) {
+            // Re-read local projections once after the display advances. A stale reading
+            // after that needs a new SDK draw. Neither path submits a new camera or resets
+            // the coordinator's original deadline.
+            if (rechecking) {
+                rendered = null
+                return
+            }
+            val read = Runnable {
+                if (destroyed || frame != issued || frame != current) return@Runnable
+                pendingRead = null
+                stats.rechecked++
+                finish(measurement, rechecking = true)
+            }
+            pendingRead = read
+            view.postOnAnimation(read)
+            return
+        }
         issued = null
         stats.matched++
         verified = frame.takeIf { measurement?.acceptable == true }
         measurement?.let { trial.projection.observe(snapshot, actual.zoom, it) }
         events.rendered(frame, RenderProof(true, true, true, true, true, measurement))
+    }
+
+    private fun cancelRead() {
+        pendingRead?.let(view::removeCallbacks)
+        pendingRead = null
     }
 
     private fun mismatch(actual: MapStatus): Int {
@@ -276,6 +307,7 @@ internal class BaiduStreetSurface(
     override fun destroy() {
         if (destroyed) return
         destroyed = true
+        cancelRead()
         stats.released++
         verified = null
         issued = null

@@ -43,23 +43,51 @@ class MainlandCoverageTest {
         assertEquals(31, inland.size)
         for ((city, point) in inland) {
             val shot = camera(16f, point = point)
-            val result = mask.check(shot, MainlandCoverage.margins(shot))
+            val result = mask.check(shot)
             assertEquals(city, Coverage.INSIDE, result.entry)
             assertEquals(city, Coverage.INSIDE, result.keep)
         }
         val route = listOf(GeoPoint(22.531,114.118), GeoPoint(22.219,113.549), GeoPoint(31.01,122.12))
         for (point in route) {
             val zoom = camera(13f, point = point)
-            assertNotEquals(Coverage.INSIDE, mask.check(zoom, MainlandCoverage.margins(zoom)).entry)
+            assertNotEquals(Coverage.INSIDE, mask.check(zoom).entry)
         }
         for (foreign in SampleScene.destinations.values.drop(1)) {
             val shot = camera(18f, point = foreign.center)
-            assertNotEquals(Coverage.INSIDE, mask.check(shot, MainlandCoverage.margins(shot)).keep)
+            assertNotEquals(Coverage.INSIDE, mask.check(shot).keep)
         }
         val start = camera(17f, point = inland.getValue("Shanghai"))
         val end = camera(17f, point = inland.getValue("Hainan"))
-        assertNotEquals(Coverage.INSIDE, mask.check(end, MainlandCoverage.margins(end), start).keep)
-        val threshold = camera(13f, point = SampleScene.stop.coordinate)
-        assertEquals(Coverage.INSIDE, mask.check(threshold, MainlandCoverage.margins(threshold)).entry)
+        assertNotEquals(Coverage.INSIDE, mask.check(end, start).keep)
+        val shanghai = camera(13f, point = SampleScene.stop.coordinate)
+        assertEquals(Coverage.INSIDE, mask.check(shanghai).entry)
+        // Same scale, same layout and same permission, opposite geographic decisions.
+        val inlandOverview = camera(10f, point = GeoPoint(34.26, 108.94))
+        val coastalOverview = camera(10f, point = SampleScene.stop.coordinate)
+        val close = camera(16f, point = SampleScene.stop.coordinate)
+        val limited = mask.limitZoomOut(close, coastalOverview, MainlandCoverage::margins)
+        assertTrue(limited.position.zoom > 10f && limited.position.zoom < 16f)
+        assertEquals(Coverage.INSIDE, mask.check(limited, close).keep)
+        // A zoom-in must not apply the close-up's reserve (in pixels) to the old wide view.
+        assertEquals(Coverage.INSIDE, mask.check(close, limited).keep)
+        val eastAsia = camera(SampleScene.overview.zoom, point = SampleScene.stop.coordinate)
+        val restricted = GeoPoint(25.72, 123.52)
+        for (zoom in listOf(5.5f, 16f)) {
+            val focused = camera(zoom, point = restricted)
+            val result = mask.check(focused)
+            assertEquals(Coverage.SPECIAL, result.entry)
+            assertNull(ViewRequest(focused.snapshot(), result, grants).decide(null).target)
+        }
+        for ((view, engine) in listOf(inlandOverview to Engine.MAINLAND,
+            coastalOverview to Engine.GLOBAL, eastAsia to Engine.GLOBAL)) {
+            val coverage = mask.check(view)
+            for (scene in Scene.entries - Scene.PICK_EMPTY) {
+                val request = ViewRequest(view.snapshot(scene = scene), coverage, grants)
+                for (current in listOf(null, Engine.GLOBAL, Engine.MAINLAND)) {
+                    assertEquals("scene=$scene coverage=${coverage.entry} zoom=${view.position.zoom}", engine,
+                        request.decide(current).target)
+                }
+            }
+        }
     }
 }

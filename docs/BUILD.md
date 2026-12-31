@@ -48,7 +48,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 生成的 APK 位于 `app\build\outputs\apk\debug\app-debug.apk`。
 
-### v0.6.14 正式应用的大陆街道底图
+### v0.6.15 正式应用的大陆底图
 
 `app/src/basemapCore` 提供相机与策略，`src/streetMap` 提供地图宿主，`src/streetOnline` 提供权限、区域和请求检查，`src/streetPages` 接入实际页面。默认源码构建使用 `src/standardMap`，不含百度 Map 与 Util。独立试验样例和自建路线只进测试构建，正式应用的包名、签名、Android AK、区域数据和核准范围须逐项核实。
 
@@ -69,7 +69,7 @@ $street = @('-PANITABI_STREET_MAPS=true','-PANITABI_STREET_REVIEW=mainland-v1','
 
 服务端明确禁用境外底图时，最后一项也可写为 `overseas-blocked`。这些参数只声明已核实的条件，不会改变账号或自动同意。使用同组参数运行已核准的正式签名任务，最终 APK 审计使用 `--variant streetRelease --require-16k`。正式包只读 `ANITABI_BAIDU_API_KEY`，全球图沿用 Mapbox 公开令牌及离线优先策略。无核准的源码构建不能冒充联网正式版。
 
-用户可在「设置 → 隐私」撤回大陆街道底图。构建级关闭时移除三个 `ANITABI_STREET_*` 参数并以原签名、更高版本码构建，恢复单一全球地图，不改行程数据。百度路段在非百度图上仍隐藏线条。
+用户可在「设置 → 隐私 → 在中国大陆范围内自动使用百度地图」撤回底图同意。构建级关闭时移除三个 `ANITABI_STREET_*` 参数并以原签名、更高版本码构建，恢复单一全球地图，不改行程数据。百度路段在非百度图上仍隐藏线条。
 
 需按页面缩小开放范围时，可附加 `-PANITABI_STREET_SCENES=WALK_PREVIEW,WALK_FOLLOW,DISCOVERY`。场景还支持 `CYCLE`、`DRIVE`、`TRANSIT`。省略这一参数时包含全部六项。空白取点和倾斜相机始终不进入百度，百度来源路段使用正北平视跟随。
 

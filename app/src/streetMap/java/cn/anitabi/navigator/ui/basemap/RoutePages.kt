@@ -4,7 +4,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import cn.anitabi.navigator.core.model.GeoPoint
-import cn.anitabi.navigator.core.model.requiresBaiduTiles
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.discovery.map.ScreenPoint
@@ -49,8 +48,7 @@ internal object RoutePages : RouteMapHost {
             controls.settings(scene, clear).copy(
                 anchor = page.selectedStopId?.let { id -> page.content.stops.find { it.id == id } },
                 followLeg = following?.legIndex,
-                baiduRoute = if (following == null) page.content.hasBaiduLeg
-                    else page.content.legs.getOrNull(following.legIndex)?.requiresBaiduTiles == true,
+                navigating = guidance?.navigating == true,
                 cardMoving = LocalSheetMoving.current || (!session.isPlaced && !page.room.isCardAtRest),
             )
         }

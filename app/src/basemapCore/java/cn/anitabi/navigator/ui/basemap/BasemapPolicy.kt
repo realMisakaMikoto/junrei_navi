@@ -44,17 +44,13 @@ internal data class Interaction(
     val animating: Boolean = false,
     val cardMoving: Boolean = false,
     val forceGlobal: Boolean = false,
-    /** Only while following the same leg. Leave false on entry, leg change and return from overview. */
-    val sameFollowLeg: Boolean = false,
-    /** Only a preference within an already eligible area, never evidence of territory or consent. */
-    val baiduRoute: Boolean = false,
 ) {
     val busy get() = touching || animating || cardMoving
 }
 
 internal enum class Reason {
     DISABLED, OFFLINE_MAP, OFFLINE, UNSUPPORTED, CONSENT, CHANNEL, KEY, SDK, COST, AREA, SPECIAL,
-    COMMAND, FOLLOW, WIDE, STREET, HOLD, LOADING, TIMEOUT, FAILED, ALIGNMENT, BACKGROUND, CLOSED,
+    COMMAND, STREET, LOADING, TIMEOUT, FAILED, ALIGNMENT, BACKGROUND, CLOSED,
 }
 
 internal data class Decision(val target: Engine?, val stopCurrent: Boolean, val reason: Reason)
@@ -83,26 +79,8 @@ internal object BasemapPolicy {
             coverage != Coverage.INSIDE || !zoom.isFinite() -> return fallback(Reason.AREA)
             interaction.forceGlobal -> return fallback(Reason.COMMAND)
         }
-        val following = when (scene) {
-            Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT -> true
-            else -> false
-        }
-        val locked = following && interaction.sameFollowLeg && current != null
-        val reason = when {
-            interaction.baiduRoute && scene in routeScenes && zoom > 11.0 -> Reason.STREET
-            locked -> Reason.FOLLOW
-            zoom >= 13.0 -> Reason.STREET
-            zoom <= 11.0 -> Reason.WIDE
-            else -> Reason.HOLD
-        }
-        val target = when (reason) {
-            Reason.STREET -> Engine.MAINLAND
-            Reason.WIDE -> global
-            else -> current?.takeIf { it == Engine.MAINLAND } ?: global
-        }
-        // Crossing a scale threshold alone never invalidates the old, still permitted map.
-        return Decision(target, current != null && (target == null || current == Engine.GLOBAL && global == null), reason)
+        // The expanded viewport already accounts for the device, scale and location.
+        // A zoom level or a route provider cannot tell whether the whole map is inland.
+        return Decision(Engine.MAINLAND, current == Engine.GLOBAL && global == null, Reason.STREET)
     }
-
-    private val routeScenes = setOf(Scene.WALK_PREVIEW, Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT)
 }

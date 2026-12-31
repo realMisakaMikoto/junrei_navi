@@ -36,6 +36,18 @@ class NavigationMapGuidanceTest {
     private val onTheWay = NavigationFixtures.running(plan, NavigationState.NAVIGATING)
         .copy(currentLocation = GeoPoint(1.0, 1.0))
 
+    @Test fun navigationSurvivesFreeLookOverviewAndWaitingForLocationButEndsWithTheTrip() {
+        for (view in GuidanceView.entries) {
+            fun active(state: NavigationRuntimeState) =
+                mapGuidance(plan, state, NavigationKind.ROAD, view, isHeadingUp = false).navigating
+            assertTrue(active(onTheWay))
+            assertTrue(active(onTheWay.copy(currentLocation = null)))
+            assertTrue(active(onTheWay.copy(isPreparing = true, isRunning = false)))
+            assertFalse(active(onTheWay.copy(isRunning = false)))
+            assertFalse(active(onTheWay.copy(progress = onTheWay.progress!!.copy(state = NavigationState.COMPLETED))))
+        }
+    }
+
     @Test
     fun `asking for the whole way once more is a request of its own`() {
         val map = GuidanceMapState(GuidanceView.FOLLOW)

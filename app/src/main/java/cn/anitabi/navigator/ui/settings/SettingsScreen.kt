@@ -146,7 +146,7 @@ private fun PrivacySection(
             isKept = controller.setCrashlyticsConsent(enabled)
             telemetry = controller.currentConsent()
         })
-        if (streetEnabled != null) SwitchRow("大陆街道自动切换到百度地图", streetEnabled, { enabled ->
+        if (streetEnabled != null) SwitchRow("在中国大陆范围内自动使用百度地图", streetEnabled, { enabled ->
             if (enabled) askStreet = true else isKept = onStreetChange(false)
         })
         if (routeEnabled != null) SwitchRow("使用百度规划国内路线", routeEnabled, { enabled ->

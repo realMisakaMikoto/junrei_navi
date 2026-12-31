@@ -20,7 +20,7 @@ internal val isLiveMap = BuildConfig.BUILD_TYPE == "basemapLive"
 internal fun pageControls(): PageControls? = LocalPageControls.current
 
 internal const val STREET_QUESTION =
-    "是否允许在大陆街道级别联网显示百度地图？同意后，百度地图 SDK 会接收浏览范围、设备与网络信息，并在本机缓存地图。" +
+    "整幅地图和必要的边距都在中国大陆范围内时，是否自动使用百度地图？同意后，百度地图 SDK 会接收浏览范围、设备与网络信息，并在本机缓存地图。" +
         "仅用于底图，不申请定位或授权算路。可以随时在「隐私」中撤回，切回全球图。"
 
 @Composable
@@ -61,5 +61,5 @@ internal fun SampleStatus.message() = when {
     reason == Reason.SPECIAL -> "当前范围未获准显示底图。"
     engine == Engine.MAINLAND -> "正在显示百度街道图。可拖动地图、缩小或搜索其他地区。"
     loading -> "正在切换底图…"
-    else -> "放大至中国大陆街区并松手。可搜索城市或输入 WGS-84 纬度、经度。"
+    else -> "整幅地图进入中国大陆的可用范围后自动切换。可搜索城市或输入 WGS-84 纬度、经度。"
 }

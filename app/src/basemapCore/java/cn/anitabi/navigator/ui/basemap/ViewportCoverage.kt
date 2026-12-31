@@ -1,7 +1,9 @@
 package cn.anitabi.navigator.ui.basemap
 
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.ui.discovery.map.ScreenPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.Envelope
@@ -10,6 +12,7 @@ import org.locationtech.jts.geom.Polygon
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import org.locationtech.jts.index.strtree.STRtree
 import org.locationtech.jts.operation.union.UnaryUnionOp
+import kotlin.math.pow
 
 internal data class RequestBounds(val west: Double, val south: Double, val east: Double, val north: Double) {
     val valid get() = west < east && east - west < 180 && west > -180 && east < 180 &&
@@ -31,7 +34,9 @@ internal data class Margins(val enterPx: Float, val keepPx: Float) {
 
 internal data class CoverageResult(
     val version: ViewVersion,
+    /** A fresh surface opens directly at the destination and never sees a previous camera. */
     val entry: Coverage,
+    /** Moving an existing surface must also cover the whole path to the destination. */
     val keep: Coverage,
     /** A wide zoom can be blocked while the already displayed, independently checked view stays still. */
     val permittedPrevious: ViewVersion? = null,
@@ -49,16 +54,28 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
     }
     val available get() = index != null
 
-    fun classify(bounds: RequestBounds?): Coverage {
+    fun classify(bounds: RequestBounds?): Coverage = classify(bounds, overview = null)
+
+    private fun classify(bounds: RequestBounds?, overview: GeoPoint?): Coverage {
         if (bounds == null || !bounds.valid || index == null) return Coverage.UNKNOWN
         return try {
             val envelope = Envelope(bounds.west, bounds.east, bounds.south, bounds.north)
             val view = factory.toGeometry(envelope)
             val pieces = index.query(envelope).filterIsInstance<Piece>().filter { it.prepared.intersects(view) }
+            val mainland = pieces.any { it.kind == AreaKind.MAINLAND }
+            val excluded = pieces.any { it.kind == AreaKind.EXCLUDED }
+            val restricted = pieces.filter { it.kind == AreaKind.SPECIAL }
             when {
-                pieces.any { it.kind == AreaKind.SPECIAL } -> Coverage.SPECIAL
-                pieces.none { it.kind == AreaKind.MAINLAND } -> Coverage.EXCLUDED
-                pieces.any { it.kind == AreaKind.EXCLUDED } -> Coverage.MIXED
+                restricted.isNotEmpty() -> {
+                    // The existing East Asia overview spans mainland and other territories.
+                    // It remains global-only. A restricted target or an interior exclusion
+                    // never inherits permission from the surrounding overview.
+                    if (overview == null || !mainland || !excluded) return Coverage.SPECIAL
+                    val focus = factory.createPoint(Coordinate(overview.longitude, overview.latitude))
+                    if (restricted.any { it.prepared.intersects(focus) }) Coverage.SPECIAL else Coverage.MIXED
+                }
+                !mainland -> Coverage.EXCLUDED
+                excluded -> Coverage.MIXED
                 pieces.any { it.prepared.containsProperly(view) } -> Coverage.INSIDE
                 else -> Coverage.MIXED
             }
@@ -68,21 +85,63 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
     }
 
     /** Include the swept area of a pan. A flight with an unbounded path must use the global engine. */
-    suspend fun check(camera: BusinessCamera, margins: Margins, previous: BusinessCamera? = null): CoverageResult =
-        withContext(Dispatchers.Default) {
-            fun covered(reserve: Float): Coverage {
-                val end = camera.footprint(reserve) ?: return Coverage.UNKNOWN
-                if (previous == null) return classify(end)
-                val start = previous.footprint(reserve) ?: return Coverage.UNKNOWN
-                return classify(start.including(end))
-            }
-            val keep = covered(margins.keepPx)
-            val stillPermitted = previous?.takeIf {
-                keep == Coverage.MIXED && it.layout == camera.layout && camera.position.zoom < it.position.zoom &&
-                    classify(it.footprint(margins.keepPx)) == Coverage.INSIDE
-            }
-            CoverageResult(camera.version, covered(margins.enterPx), keep, stillPermitted?.version)
+    suspend fun check(
+        camera: BusinessCamera,
+        previous: BusinessCamera? = null,
+        margins: (BusinessCamera) -> Margins = MainlandCoverage::margins,
+    ): CoverageResult = withContext(Dispatchers.Default) {
+        // The ground allowance has a different pixel width at each end of a zoom. Applying
+        // the close-up's wide pixel margin to the overview can falsely push it across a coast.
+        val endMargin = margins(camera)
+        val startMargin = previous?.let(margins)
+        val entry = classify(camera.footprint(endMargin.enterPx), camera.position.center)
+        val end = camera.footprint(endMargin.keepPx)
+        val start = if (previous != null && startMargin != null) previous.footprint(startMargin.keepPx) else null
+        val keep = when {
+            previous == null -> classify(end, camera.position.center)
+            start == null || end == null -> Coverage.UNKNOWN
+            else -> classify(start.including(end))
         }
+        val stillPermitted = previous?.takeIf {
+            keep == Coverage.MIXED && it.layout == camera.layout && camera.position.zoom < it.position.zoom &&
+                classify(start) == Coverage.INSIDE
+        }
+        CoverageResult(camera.version, entry, keep, stillPermitted?.version)
+    }
+
+    /** Only for a direct navigation zoom-out from an already eligible view. Never crop a
+     * requested route overview, a pan or a search. The caller checks the result again before use. */
+    suspend fun limitZoomOut(
+        previous: BusinessCamera, requested: BusinessCamera, margins: (BusinessCamera) -> Margins,
+    ): BusinessCamera = withContext(Dispatchers.Default) {
+        if (previous.layout != requested.layout || !previous.flat || !requested.flat ||
+            previous.position.bearing != 0f || requested.position.bearing != 0f ||
+            requested.position.zoom >= previous.position.zoom) return@withContext requested
+        val old = previous.footprint(margins(previous).keepPx) ?: return@withContext requested
+        val end = requested.footprint(margins(requested).keepPx) ?: return@withContext requested
+        if (classify(old.including(end)) != Coverage.MIXED || classify(old) != Coverage.INSIDE) {
+            return@withContext requested
+        }
+        // Recover the fixed screen point of the pinch from the two WGS-84 cameras. A shift
+        // with its fixed point outside the view is a pan and must follow normal area policy.
+        val centre = previous.layout.content.center
+        val moved = requested.project(previous.position.center)
+        val fraction = 1f - 2f.pow(requested.position.zoom - previous.position.zoom)
+        val focus = ScreenPoint(centre.x + (moved.x - centre.x) / fraction, centre.y + (moved.y - centre.y) / fraction)
+        if (focus.x !in 0f..previous.layout.width.toFloat() || focus.y !in 0f..previous.layout.height.toFloat()) {
+            return@withContext requested
+        }
+        var safe = previous
+        var outside = requested.position.zoom
+        repeat(11) {
+            ensureActive()
+            val level = (safe.position.zoom + outside) * .5f
+            val probe = previous.move(focus, focus, level - previous.position.zoom)
+            val bounds = probe.footprint(margins(probe).keepPx) ?: return@withContext requested
+            if (classify(old.including(bounds)) == Coverage.INSIDE) safe = probe else outside = level
+        }
+        safe.copy(revision = requested.revision)
+    }
 
     companion object {
         private val factory = GeometryFactory()

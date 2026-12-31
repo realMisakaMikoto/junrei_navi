@@ -6,6 +6,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreetProjectionTest {
+    @Test fun previousFollowScaleCannotBecomeACorrectionForTheNewNavigationZoom() {
+        val projection = StreetProjection()
+        val target = camera(11.75f)
+        val shot = target.snapshot(scene = Scene.WALK_FOLLOW)
+        val level = projection.initial(shot)
+        fun reading(zoom: Float) = requireNotNull(shot.measure(camera(zoom).project))
+        fun usable(measurement: Alignment?, previous: Alignment? = null) =
+            projection.usableReading(shot, level, shot.pixel, measurement, previous)
+
+        val stale = reading(18f)
+        assertEquals(-6.25f, stale.zoomCorrection, .001f)
+        assertFalse(usable(stale))
+        assertFalse(usable(stale, stale))
+        assertFalse(usable(null))
+        assertTrue(usable(reading(11.75f), stale))
+
+        val offset = reading(12f)
+        assertFalse(usable(offset))
+        assertFalse(usable(offset, stale))
+        assertTrue(usable(offset, offset))
+        val far = offset.copy(dx = target.layout.width.toFloat())
+        assertFalse(usable(far, far))
+    }
+
+    @Test fun everyPageUsesTheMeasuredScaleCurveForInlandOverviews() {
+        val projection = StreetProjection()
+        fun shot(zoom: Float) = camera(zoom).snapshot(scene = Scene.DRIVE)
+        val wide = shot(9f)
+        val first = projection.initial(wide)
+        assertTrue(first in 9f..11f)
+        assertTrue(projection.accepts(wide, first, wide.pixel))
+        projection.observe(shot(16f), 16.8f, Alignment(0f, 0f, 0f, 0f, .001, 0f))
+        for (zoom in listOf(8.75f, 10f, 11f, 11.75f, 14f)) {
+            val target = shot(zoom)
+            val level = projection.initial(target)
+            assertEquals(zoom + .8f, level, .001f)
+            assertTrue(projection.accepts(target, level, target.pixel))
+            assertFalse(projection.accepts(target, 3.99f, target.pixel))
+            assertFalse(projection.accepts(target, level - 4f, target.pixel))
+        }
+        val discovery = camera(9f).snapshot(scene = Scene.DISCOVERY)
+        assertTrue(projection.accepts(discovery, first, discovery.pixel))
+        val turned = camera(10f, bearing = 3f).snapshot(scene = Scene.WALK_FOLLOW)
+        assertFalse(projection.accepts(turned, projection.initial(turned), turned.pixel))
+    }
+
     @Test fun calibrationUsesMeasuredScaleAndLatitudeNotDiscoveryOffset() {
         val sample = camera(16f).snapshot()
         val scale = StreetProjection()
