@@ -665,24 +665,68 @@ class SwitchCoordinatorTest {
         assertEquals(Engine.MAINLAND, host.input?.engine)
     }
 
-    @Test fun previewAndSampleTimeoutsStayAtThreeSecondsDespiteProgress() {
+    @Test fun previewAndSampleTimeoutsStayAtThreeSecondsWithoutProgress() {
         overview()
         val request = next()
         page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.WALK_PREVIEW)))
         advance(200)
         val route = requireNotNull(page.candidate)
+        advance(3_000)
+        page.awaitingRender(route)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+        page.retry()
+        page.submit(next())
+        advance(200)
+        val sample = requireNotNull(page.candidate)
         page.streetLaidOut(route)
         page.awaitingRender(route)
         assertEquals(3_000L, page.remainingMs)
-        page.interrupt()
+        advance(3_000)
+        assertTrue(sample.view in host.releases)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+    }
+
+    @Test fun coldPreviewKeepsTheOldMapUntilTheStreetTilesHaveActuallyRendered() {
+        overview()
+        val old = requireNotNull(host.input)
+        val request = next()
+        page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.WALK_PREVIEW)))
+        advance(200)
+        val route = requireNotNull(page.candidate)
+        advance(1_860)
+        page.awaitingRender(route)
+        advance(1_141)
+        page.rendered(route, ok.copy(renderedAfterCommand = false))
+        page.tick()
+        assertSame(old, host.input)
+        assertTrue(page.selectable)
+        assertSame(route, page.candidate)
+        advance(800)
+        finish()
+        assertSame(route.view, host.input)
+        assertEquals(3_801L, page.lastElapsedMs)
+    }
+
+    @Test fun aLoadedSampleCannotExtendTheDeadlineForeverOrCommitAfterIt() {
+        overview()
+        val old = requireNotNull(host.input)
         page.submit(next())
         advance(200)
         val sample = requireNotNull(page.candidate)
         page.streetLaidOut(sample)
+        advance(4_000)
         page.awaitingRender(sample)
-        advance(3_000)
+        advance(5_999)
+        page.awaitingRender(sample)
+        assertEquals(1L, page.remainingMs)
+        advance(1)
+        page.rendered(sample, ok)
+        page.tick()
         assertEquals(Reason.TIMEOUT, page.reason)
-        assertEquals(Engine.GLOBAL, host.input?.engine)
+        assertSame(old, host.input)
+        assertEquals(setOf(old), host.live)
     }
 
     @Test fun slowStreetTextureCanFinishAfterARealLayoutAndLateFirstTile() {

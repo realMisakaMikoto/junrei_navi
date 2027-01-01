@@ -7,7 +7,7 @@ v0.6.17（49）基于 v0.6.16 的 `890d635718105a08cace90574d708417cdca2a39`。�
 - 首页、规划、已保存行程、日程和手帳导航共用同一套渲染和相机交接逻辑。已下载的街区优先，全球图沿用用户的 Mapbox 令牌、项目公开令牌或 OpenFreeMap。首次符合范围条件且画面静止时询问。拒绝后只能在「设置 → 隐私」主动改回。切换不请求位置权限。
 - 业务相机与镜头使用 WGS-84。视口与进入、保持边距须完全符合下文的大陆及内水判据。港澳台、境外、混合视口、失去凭据或离线时不会进入百度。专用区域无获准来源时保留卡片和列表。回到全球图时沿用平移后的相机。
 - 百度路段只在百度图上绘制，其他底图保留编号点、文字和进度。导航继续使用手帳的服务、语音和公交换乘逻辑。百度路段平视跟随，支持「朝前」和「朝北」。公交乘车时仍朝北。空白取点、倾斜及未校准的视角使用全球图。悬浮小窗针对百度路段只显示文字、方向与距离。没有引入百度导航 SDK。
-- 打开页面或系统授权后重建地图时，首张全球图最多等待 10 秒。切换默认限时 3 秒。发现页和进行中的导航首次显示地图或保留获准旧图时，候选百度图通过布局检查可等到第 6 秒，加载成功、已发出本次相机且有图块或有效数据信号后可等到第 10 秒。这些页面上已显示的百度图重绘时，有数据的本次相机也最多等 10 秒。从保留的街道图切回全球图须重建已释放的全球视图，按冷启动上限 10 秒处理。时间均从开始挂载或应用本次相机算起，进度回调不重置计时。手势、跨区命令、退后台和撤回可以随时打断。所有交接仍要求完整渲染和相机校验。
+- 打开页面或系统授权后重建地图时，首张全球图最多等待 10 秒。切换默认限时 3 秒。各页面首次显示地图或保留获准旧图时，候选百度图通过布局检查可等到第 6 秒，加载成功、已发出本次相机且有图块或有效数据信号后可等到第 10 秒。已显示的百度图重绘时，有数据的本次相机也最多等 10 秒。发现页从保留的街道图切回全球图须重建已释放的全球视图，按冷启动上限 10 秒处理。时间均从开始挂载或应用本次相机算起，进度回调不重置计时。手势、跨区命令、退后台和撤回可以随时打断。所有交接仍要求完整渲染和相机校验。
 - 按[构建说明](BUILD.md)核对正式构建与回退。下文的真实联网指标来自独立包，不能代替正式签名 APK 的服务端用量或线上用户数据。
 
 ## 独立测试包的使用方法
@@ -51,7 +51,8 @@ v0.6.17（49）基于 v0.6.16 的 `890d635718105a08cace90574d708417cdca2a39`。�
 
 ### 地图朝向和屏幕采样
 
-- 用 Android 17 模拟器 ARM64 兼容层和真实百度组件复测。首次冷启动曾在 3 秒超时，已有图块和首次绘制，完整渲染还未返回。活动导航现在和发现页一样，只在有进展时延长等待，仍须核实实际渲染和摄像机位置。预览和无进展的候选保持 3 秒。
+- 用 Android 17 模拟器 ARM64 兼容层和真实百度组件复测。首次冷启动曾在 3 秒超时，已有图块和首次绘制，完整渲染还未返回。活动导航和发现页只在有进展时延长等待，仍须核实实际渲染和相机位置。
+- 在同一进程中先打开导航再进入路线预览，预览用时 1773 毫秒。单独启动进程直接进入预览，1859 毫秒收到第一批图块、1860 毫秒收到加载完成，3001 毫秒时仍未收到渲染完成，应用提前销毁了百度视图。实际联网样例也有两次冷启动超时。改为按当前百度视图的进展判断等待时间，预览、日程和样例均不依赖先打开另一张地图。没有进展时仍限 3 秒。
 - 浅色静止路线连续拖动四次，移动期与回到跟随时共采到 236 个有线画面。深色路线在四次拖动中同时更新进度 8 次，239 次采样均有线。两组水平输入 110 像素，观察到的线条移动均为 109 像素。浅色创建一条待走线，深色随进度新增一条已走线。两组各自只用一张地图，没有回退到画布。采样不代表硬件显示的每一帧。
 - 使用地图组件的[状态控制接口](https://lbsyun.baidu.com/docs/android/androidsdk/guide/interaction/method)，按整度设置平视旋转，核验角度回读、内容锚点及两对控制点。每次发给地图前仍检查旋转后含卡片的全屏与额外边距。只合并等待期间的同城跟随画面，手动拖动保留当前方向。跨区跳转、撤回不等待指南针。
 - 自建向东步行线从「朝前」切至「朝北」再返回，检查东、南、西、斜向和跨正北，再拖图并点「回到我的位置」。核对箭头两侧颜色、真实投影的地面方向和东向路线的移动。十次检查中锚点误差最大 0.20 dp 以内，控制点最大 2.33 dp 以内，全程保留同一张百度图和折线。实验包没有定位权限，使用路线朝向驱动现有跟随逻辑。没有核实手机传感器的现场精度。
@@ -254,6 +255,8 @@ $ns = 'cn.anitabi.navigator.ui.basemap'
 adb -s $device shell am instrument --user 0 -w -e liveMap reviewed -e class "$ns.NavigationZoomInstrumentedTest" $runner
 adb -s $device shell am instrument --user 0 -w -e liveMap reviewed -e class "$ns.LiveSwitchInstrumentedTest#nativePinchKeepsShanghaiAndReturnsToGlobalBeyondTheEstuary" $runner
 adb -s $device shell am instrument --user 0 -w -e liveMap reviewed -e class "$ns.LiveSwitchInstrumentedTest#nativeStreetAndGlobalRoundTrip" $runner
+# 单独启动进程，避免其他用例提前初始化底图。
+adb -s $device shell am instrument --user 0 -w -e liveMap reviewed -e class "$ns.LivePagesInstrumentedTest#previewAndSavedTripKeepThePageAndCamera" $runner
 adb -s $device shell am instrument --user 0 -w -e liveMap reviewed -e class "$ns.LivePagesInstrumentedTest" $runner
 adb -s $device shell am instrument --user 0 -w -e liveMap reviewed -e class "$ns.NavigationZoomInstrumentedTest" $runner
 adb -s $device shell am instrument --user 0 -w -e liveMap reviewed -e cycles 50 -e class "$ns.LiveSwitchInstrumentedTest#measuredRoundTrips" $runner

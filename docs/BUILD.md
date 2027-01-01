@@ -84,7 +84,7 @@ $apk = 'app/build/outputs/apk/fieldTest/app-fieldTest.apk'
 python -B .github/scripts/audit-baidu-sdk.py --apk "$apk" --variant fieldTest --require-16k --apkanalyzer "$analyzer"
 ```
 
-安装前使用 Android Build-Tools 的 `apksigner verify --print-certs` 核对调试证书。本轮核对桌面名称「巡礼手帳 · 实测版 r7」和版本 `0.6.17-r7`，防止把早先的同版本码安装包当成本次实测版。与正式版并存，沿用独立测试包的安装位置，直接覆盖同签名的旧样例，测试包中的数据和同意状态可能保留。所有定位由使用者在设备上自行授权。该包不启用 Firebase 统计和崩溃上报，不查找正式包的旧 Firebase 会话，不自动安装正式更新。独立包的授权和行程不迁移到正式版。
+安装前使用 Android Build-Tools 的 `apksigner verify --print-certs` 核对调试证书。本轮核对桌面名称「巡礼手帳 · 实测版 r8」和版本 `0.6.17-r8`，防止把早先的同版本码安装包当成本次实测版。与正式版并存，沿用独立测试包的安装位置，直接覆盖同签名的旧样例，测试包中的数据和同意状态可能保留。所有定位由使用者在设备上自行授权。该包不启用 Firebase 统计和崩溃上报，不查找正式包的旧 Firebase 会话，不自动安装正式更新。独立包的授权和行程不迁移到正式版。
 
 先验证拒绝定位也可搜索上海和成都，选中上海街区后完全退出再打开，确认直接显示百度。再搜日本并定位返回，检查实际署名与触摸。使用下节脚本测试这个包时额外指定 `--field-test`，仅用于预置自建位置的专用模拟器。最终发布仍要另测正式签名包。本机测试 APK 不得附在 PR 或公开发行页。
 

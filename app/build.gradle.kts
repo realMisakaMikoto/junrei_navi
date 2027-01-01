@@ -245,7 +245,7 @@ android {
                 initWith(getByName("release"))
                 matchingFallbacks += "release"
                 ndk.abiFilters += "arm64-v8a"
-                versionNameSuffix = "-r7"
+                versionNameSuffix = "-r8"
                 applicationIdSuffix = ".baidutest"
                 signingConfig = signingConfigs.getByName("debug")
                 manifestPlaceholders["BAIDU_API_KEY"] = labKey
