@@ -44,6 +44,25 @@ class CoverageTest {
         assertEquals(Coverage.MIXED, cover(Area(AreaKind.MAINLAND, concave)).classify(view))
     }
 
+    @Test fun anEstuaryNeedsVerifiedBackingAndCannotMaskAnExclusionOrHole() {
+        // Synthetic strip intersecting the interior side of the public baseline.
+        val strip = Area(AreaKind.MAINLAND, box(118, 27, 121, 36))
+        val mouth = RequestBounds(120.9, 31.0, 121.5, 31.3)
+        fun index(vararg areas: Area) = ViewportCoverage.index(areas.toList(), includeEstuaries = true)
+        assertEquals(Coverage.MIXED, cover(strip).classify(mouth))
+        assertEquals(Coverage.INSIDE, index(strip).classify(mouth))
+        assertEquals(Coverage.EXCLUDED, index(strip).classify(RequestBounds(121.01, 31.0, 121.5, 31.3)))
+        assertEquals(Coverage.MIXED, index(strip).classify(RequestBounds(121.0, 31.0, 121.5, 31.3)))
+        assertEquals(Coverage.MIXED, index(strip).classify(RequestBounds(120.9, 31.0, 122.7, 31.3)))
+        assertEquals(Coverage.MIXED, index(strip.copy(shell = box(120, 29, 121, 34))).classify(mouth))
+        val missing = box(120, 30, 121, 32)
+        assertEquals(Coverage.MIXED, index(strip, Area(AreaKind.EXCLUDED, missing)).classify(mouth))
+        assertEquals(Coverage.SPECIAL, index(strip, Area(AreaKind.SPECIAL, missing)).classify(mouth))
+        val hole = listOf(GeoPoint(31.1, 120.91), GeoPoint(31.1, 120.99), GeoPoint(31.2, 120.99),
+            GeoPoint(31.2, 120.91), GeoPoint(31.1, 120.91))
+        assertEquals(Coverage.MIXED, index(strip.copy(holes = listOf(hole))).classify(mouth))
+    }
+
     @Test fun invalidAssetDatelineAndHorizonAreNotEvidence() {
         val view = bounds(2,2,10,10)
         assertEquals(Coverage.UNKNOWN, cover().classify(view))
@@ -65,6 +84,10 @@ class CoverageTest {
         val change = index.check(wider, old) { margins }
         assertEquals(Coverage.MIXED, change.keep)
         assertEquals(old.version, change.permittedPrevious)
+        val pan = camera(17f, 4, GeoPoint(6.0, 15.0), layoutVersion = 4)
+        val exit = index.check(pan, old) { margins }
+        assertEquals(Coverage.EXCLUDED, exit.entry)
+        assertEquals(old.version, exit.permittedPrevious)
         assertNull(index.check(wider.copy(layout = wider.layout.copy(version = 5)), old) { margins }.permittedPrevious)
         assertNull(ViewportCoverage.unavailable.check(wider, old) { margins }.permittedPrevious)
         val hole = cover(land, Area(AreaKind.EXCLUDED, box(5,5,7,7)))

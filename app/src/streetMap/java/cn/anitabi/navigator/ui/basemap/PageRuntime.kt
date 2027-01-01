@@ -26,6 +26,7 @@ import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
+import cn.anitabi.navigator.ui.discovery.map.ScreenRect
 import cn.anitabi.navigator.ui.map.routeColors
 import cn.anitabi.navigator.ui.map.stopBitmap
 
@@ -33,7 +34,7 @@ import cn.anitabi.navigator.ui.map.stopBitmap
 internal class PageControls(
     val example: MapExample? = null,
     val token: cn.anitabi.navigator.security.ApiKey? = null,
-    val decoration: (@Composable BoxScope.(SampleController, SampleSettings, SampleStatus) -> Unit)? = null,
+    val decoration: (@Composable BoxScope.(SampleController, SampleSettings, SampleStatus, List<ScreenRect>) -> Unit)? = null,
 ) {
     val allowed = BuildConfig.BASEMAP_SCENES.split(',').filter(String::isNotEmpty).mapTo(mutableSetOf(), Scene::valueOf)
     var master by mutableStateOf(false)
@@ -144,6 +145,7 @@ internal fun PageSurface(
     host: SampleController,
     settings: SampleSettings?,
     modifier: Modifier,
+    creditObstacles: List<ScreenRect> = emptyList(),
     onSize: (IntSize) -> Unit,
 ) {
     SideEffect { if (settings != null) host.configure(settings) }
@@ -151,6 +153,6 @@ internal fun PageSurface(
         key(host) {
             AndroidView(factory = { host.deck }, modifier = Modifier.matchParentSize().testTag("page-map"))
         }
-        if (settings != null) controls.decoration?.invoke(this, host, settings, controls.status)
+        if (settings != null) controls.decoration?.invoke(this, host, settings, controls.status, creditObstacles)
     }
 }

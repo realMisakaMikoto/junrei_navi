@@ -55,7 +55,7 @@ internal object RoutePages : RouteMapHost {
         // Both conditions are important. The offline simulator also uses Engine.MAINLAND.
         val native = controls.status.engine == Engine.MAINLAND && host.deck.nativeStreet
         RouteArtwork(page, overlay, colors, native)
-        PageSurface(controls, host, settings, modifier, page.onSize)
+        PageSurface(controls, host, settings, modifier, onSize = page.onSize)
         return RouteView(session, overlay, baiduTiles = native)
     }
 }

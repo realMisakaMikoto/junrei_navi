@@ -63,14 +63,14 @@ internal class SampleDeck(
         val padding = layout.padding
         cover.setPadding(padding.left, padding.top, padding.right, padding.bottom)
         val words = when {
-            status.loading -> "正在载入地图…"
+            status.loading -> ""
             status.reason in setOf(Reason.TIMEOUT, Reason.FAILED, Reason.ALIGNMENT, Reason.OFFLINE,
                 Reason.KEY, Reason.SPECIAL) -> when (status.reason) {
                     Reason.OFFLINE -> "网络不可用，恢复连接后会重新检查。"
                     Reason.SPECIAL -> "当前范围未获准显示底图。"
                     else -> "地图加载失败，可重试。"
                 }
-            else -> "正在确认地图范围…"
+            else -> ""
         }
         if (words != cover.text) cover.text = words
     }

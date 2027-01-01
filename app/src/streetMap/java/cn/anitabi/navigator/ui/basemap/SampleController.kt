@@ -73,7 +73,6 @@ internal class SampleController(
     private var foreground = false
     private var touching = false
     private var pendingQuestion = false
-    private var lastCamera: BusinessCamera? = null
     private var down: Frame? = null
     private val followUpdates = FollowUpdates()
     private val followTick = Runnable {
@@ -248,7 +247,6 @@ internal class SampleController(
         watcher = null
         hasMaps = null
         offlineRevision = null
-        lastCamera = null
         flight = false
         pendingZoomOut = false
         work?.cancel()
@@ -281,7 +279,7 @@ internal class SampleController(
         // A pinch may send several moves before the worker finishes checking the last one.
         // Compare against the last checked camera, even when the final touch delta is zero.
         pendingZoomOut = manual && settings?.navigating == true && page.active?.view?.engine == Engine.MAINLAND &&
-            lastCamera?.let { next.zoom < it.position.zoom } == true
+            deck.visibleCamera?.let { next.zoom < it.position.zoom } == true
         if (!pendingZoomOut) onPosition(next)
         evaluate(forceGlobal)
     }
@@ -289,7 +287,6 @@ internal class SampleController(
     /** Every external camera, including each flight leg, goes through the same preflight as gestures. */
     fun place(target: DiscoveryCameraPosition, globalOnly: Boolean = false, animating: Boolean = false) {
         followUpdates.take()
-        if (globalOnly && page.active?.view?.engine == Engine.MAINLAND) stopStreet()
         flight = animating
         if (touching && settings?.followLeg != null) return
         down = null
@@ -323,8 +320,7 @@ internal class SampleController(
         deck.gestures?.cancel()
         touching = false
         down = null
-        // A jump cannot inherit the previous street view's permission, even within one city.
-        if (page.active?.view?.engine == Engine.MAINLAND) stopStreet()
+        // evaluate() invalidates the old camera grant synchronously, before checking the jump.
         move(target)
     }
 
@@ -356,7 +352,8 @@ internal class SampleController(
         trial?.authorize(null)
         deck.removeCallbacks(tick)
         val intent = page.interrupt()
-        val sweptFrom = lastCamera.takeIf { page.active?.view?.engine == Engine.MAINLAND }
+        // Pending business targets might never have been issued on the visible surface.
+        val sweptFrom = deck.visibleCamera.takeIf { page.active?.view?.engine == Engine.MAINLAND }
         val busy = touching || flight || config.cardMoving
         pendingQuestion = false
         val requireGlobal = forceGlobal || flight
@@ -382,7 +379,6 @@ internal class SampleController(
                 trial.authorize(camera, offlineRevision)
             }
             page.submit(request, intent)
-            if (!page.holdingPrevious) lastCamera = camera
             // Ask only when consent is the sole missing condition for a fresh entry. This
             // hypothetical decision never grants the SDK a camera or changes stored consent.
             pendingQuestion = !busy && config.consent == null &&
@@ -426,6 +422,7 @@ internal class SampleController(
             revision = accessVersion, hasMaps = hasMaps != false || base.hasMaps)
     }
 
+    private var timeoutRetry: Job? = null
     private var timeout: Job? = null
     private var waiting: Frame? = null
     private fun publish() {
@@ -439,6 +436,19 @@ internal class SampleController(
                     page.tick()
                     publish()
                 }
+            }
+        }
+        val retryDelay = page.retryDelayMs
+        if (!foreground || retryDelay == null) {
+            timeoutRetry?.cancel()
+            timeoutRetry = null
+        } else if (timeoutRetry == null) {
+            timeoutRetry = scope.launch {
+                do {
+                    delay((page.retryDelayMs ?: break).coerceAtLeast(1L))
+                } while ((page.retryDelayMs ?: 0L) > 0L)
+                timeoutRetry = null
+                if (foreground && !touching && !flight && page.takeTimeoutRetry()) evaluate()
             }
         }
         val value = status

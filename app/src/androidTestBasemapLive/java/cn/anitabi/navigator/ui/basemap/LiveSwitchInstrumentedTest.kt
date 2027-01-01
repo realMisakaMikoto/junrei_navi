@@ -58,6 +58,7 @@ class LiveSwitchInstrumentedTest {
             AnitabiTheme { BasemapSample { page = it } }
         }
         waitFor(Engine.GLOBAL, "initial")
+        val initialGaps = rule.runOnIdle { page.deck.drawsWithoutMap }
         control("enabled")
         control("田子坊")
         if (app.container.baiduStreetConsent.agreed.value == null) {
@@ -69,6 +70,7 @@ class LiveSwitchInstrumentedTest {
             button.performClick()
         }
         waitFor(Engine.MAINLAND, "first")
+        rule.runOnIdle { assertEquals(initialGaps, page.deck.drawsWithoutMap) }
     }
 
     private fun control(tag: String) {
@@ -82,7 +84,7 @@ class LiveSwitchInstrumentedTest {
         val s = page.status
         val a = f.lastAlignment
         "LIVE stage=$stage engine=${s.engine} reason=${s.reason} ready=${s.ready} gen=${s.generation}" +
-            " auth=${s.auth} ms=${s.elapsed} mounts=${d.streetMounts} views=${d.mounted}/${d.released}" +
+            " auth=${s.auth} ms=${s.elapsed} mounts=${d.streetMounts} views=${d.mounted}/${d.released} gaps=${d.drawsWithoutMap}" +
             " loaded=${f.loaded} commands=${f.issued} render=${f.rendered} valid=${f.valid} match=${f.matched}" +
             " tile=${f.tile} first=${f.firstFrame} draw=${f.drawn} invalid=${f.invalid} code=${f.dataError} mismatch=${f.mismatch}" +
             " corrections=${f.corrected} closed=${f.released} copyright=${!s.copyright.isNullOrBlank()}" +
@@ -143,7 +145,7 @@ class LiveSwitchInstrumentedTest {
         }
         val last = rule.runOnIdle { page.position.center }
         assertTrue(abs(last.longitude - home.longitude) > .002)
-        rule.runOnUiThread { page.zoom(-6f) }
+        rule.runOnUiThread { page.zoom(-8.5f) }
         waitFor(Engine.GLOBAL, "back")
         rule.runOnIdle {
             assertTrue(abs(last.latitude - page.position.center.latitude) < 1e-8)
@@ -195,7 +197,7 @@ class LiveSwitchInstrumentedTest {
         try {
             repeat(requireNotNull(count)) { iteration ->
                 for (target in listOf(Engine.GLOBAL, Engine.MAINLAND)) {
-                    rule.runOnUiThread { page.zoom(if (target == Engine.GLOBAL) -6f else 6f) }
+                    rule.runOnUiThread { page.zoom(if (target == Engine.GLOBAL) -8.5f else 8.5f) }
                     waitFor(target, "cycle-$iteration", report = false)
                     rule.runOnIdle {
                         elapsed.getValue(target) += requireNotNull(page.status.elapsed)
@@ -252,6 +254,7 @@ class LiveSwitchInstrumentedTest {
                     " firstTiles=${page.deck.nativeFrames.tile} renderFinished=${page.deck.nativeFrames.rendered}")
                 assertEquals(0, page.deck.count)
                 assertEquals(page.deck.mounted, page.deck.released)
+                assertEquals(0, missing)
             }
         }
     }
@@ -293,7 +296,7 @@ class LiveSwitchInstrumentedTest {
         send(android.view.MotionEvent.ACTION_UP, 1, end, 7f)
     }
 
-    @Test fun nativePinchStaysInlandAndTheSameScaleAtTheCoastReturnsToGlobal() {
+    @Test fun nativePinchKeepsShanghaiAndReturnsToGlobalBeyondTheEstuary() {
         open()
         rule.runOnUiThread { page.search(requireNotNull(SampleScene.find("西安")).copy(zoom = 13.5f)) }
         waitFor(Engine.MAINLAND, "pinch-start")
@@ -313,17 +316,25 @@ class LiveSwitchInstrumentedTest {
             assertEquals(before, page.deck.streetMounts)
             page.position
         }
+        val city = inland.copy(center = SampleScene.stop.coordinate)
+        val startGaps = rule.runOnIdle { page.deck.drawsWithoutMap }
+        rule.runOnUiThread { page.place(city) }
+        waitFor(Engine.MAINLAND, "shanghai-city")
         val issued = rule.runOnIdle { page.deck.nativeFrames.issued }
-        rule.runOnUiThread { page.place(inland.copy(center = SampleScene.stop.coordinate)) }
-        waitFor(Engine.GLOBAL, "coastal-wide")
+        val mounts = rule.runOnIdle { page.deck.streetMounts }
+        rule.runOnUiThread { page.place(city.copy(center = cn.anitabi.navigator.core.model.GeoPoint(31.6, 122.6))) }
+        waitFor(Engine.GLOBAL, "outer-sea")
         rule.runOnIdle {
             assertEquals(inland.zoom, page.position.zoom)
             assertEquals(issued, page.deck.nativeFrames.issued)
+            page.place(city)
         }
+        waitFor(Engine.MAINLAND, "shanghai-return")
         pinch(.055f * width, .355f * width)
         waitFor(Engine.MAINLAND, "pinch-back")
         rule.runOnIdle {
-            assertEquals(before + 1, page.deck.streetMounts)
+            assertEquals(startGaps, page.deck.drawsWithoutMap)
+            assertEquals(mounts + 1, page.deck.streetMounts)
             assertTrue(page.position.zoom >= 13f)
             assertEquals(0f, page.position.bearing)
         }

@@ -8,7 +8,7 @@
   "hero.source": "在 GitHub 上看源码",
   "hero.note": "免费无广告 · Android 8.0 及以上",
   "hero.journal": "看看手帳",
-  "hero.version": "v0.6.15",
+  "hero.version": "v0.6.16",
   "hero.plan": "学会按天安排",
   "pick.caption": "示例行程有两天。先把 3 个地点加到 4 月 3 日，剩下 2 个留在草稿里。",
   "plan.move": "几站一起换日期？点「多选」，勾选待访地点，再点「批量改期」。选好新日期并确认，地点会按原顺序排到那一天的末尾。",
@@ -27,7 +27,7 @@
   "film.credits": "动画参考图取自应用内的 Anitabi 资料，版权归原权利人所有。路线规划使用 Google Maps。楼梯实景与地图来源如下。",
   "link.film": "https://afunnypersonlol0.site/junrei_navi/films/junrei-54-e68401a340c9.mp4",
 
-  "release.file": "anitabi-v0.6.15.apk",
+  "release.file": "anitabi-v0.6.16.apk",
   "release.notes": "发布说明",
 
   "viewer.close": "关闭大图",
@@ -70,7 +70,7 @@
   "facts.offline.text": "出发前打开「离线地图与资料」，下载当天的地图和参考图。断网后能查看已下载的街区、地点和行程，查询新路线、实时公交仍需联网。",
   "facts.privacy.name": "会收集什么",
   "facts.privacy.text": "无需注册。手记、实拍和行程保存在本机。算路时会将相关坐标发给路线服务，加载地图和图片时会请求对应区域的资料。",
-  "facts.privacy.baidu": "百度路线和网络定位分开授权，随时可以在设置里单独关闭。",
+  "facts.privacy.baidu": "百度底图、路线检索和网络定位分别授权，随时可以在设置里单独关闭。",
   "facts.privacy.link": "完整的隐私说明",
   "facts.privacy.search": "用 Google 地图或百度地图查地点时，会把搜索词和你选填的城市发给选定的地图服务。",
   "facts.places.name": "可以进场和拍照吗？",
@@ -94,11 +94,11 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.15.apk",
+  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.16.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
-  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.15/PRIVACY.md",
-  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.15/docs/PLACE_GUIDE.md",
-  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.15/docs/SELF_HOST.md",
+  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.16/PRIVACY.md",
+  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.16/docs/PLACE_GUIDE.md",
+  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.16/docs/SELF_HOST.md",
   "link.home": "https://afunnypersonlol0.site/"
 }

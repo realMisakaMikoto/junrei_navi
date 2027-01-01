@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -25,6 +26,7 @@ import cn.anitabi.navigator.security.KeyService
 import cn.anitabi.navigator.ui.baidu.BaiduStreetQuestion
 import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.discovery.map.MapLibreDiscoveryMapAdapter
+import cn.anitabi.navigator.ui.discovery.map.ScreenRect
 import cn.anitabi.navigator.ui.map.LocalApiKeys
 import cn.anitabi.navigator.ui.map.MapCredits
 import cn.anitabi.navigator.ui.map.collectKeys
@@ -45,8 +47,8 @@ internal fun pageControls(): PageControls? {
     val loaded = keys ?: return null // Never request a different style while the keystore is opening.
     val token = loaded[KeyService.MAPBOX] ?: BuildConfig.MAPBOX_PUBLIC_TOKEN.takeIf(String::isNotBlank)?.let(::ApiKey)
     val controls = remember(token, container) {
-        PageControls(token = token, decoration = { host, settings, status ->
-            PageNotice(host, settings, status, token != null)
+        PageControls(token = token, decoration = { host, settings, status, obstacles ->
+            PageNotice(host, settings, status, token != null, obstacles)
         }).apply {
             switch(BuildConfig.APP_STREETS)
             agree(accepted)
@@ -80,6 +82,7 @@ private fun BoxScope.PageNotice(
     settings: SampleSettings,
     status: SampleStatus,
     hasToken: Boolean,
+    obstacles: List<ScreenRect>,
 ) {
     val safe = with(LocalDensity.current) {
         with(settings.padding) { Modifier.absolutePadding(left.toDp(), top.toDp(), right.toDp(), bottom.toDp()) }
@@ -91,7 +94,15 @@ private fun BoxScope.PageNotice(
                 baidu = status.engine == Engine.MAINLAND,
                 approval = status.approval,
                 onOpen = host::openSources,
-                modifier = Modifier.align(Alignment.BottomStart),
+                // Move credits around the actual trip and scope buttons. These are
+                // decoration insets, so a changing count never pans or restarts the map.
+                modifier = Modifier.align(Alignment.BottomStart).layout { measurable, constraints ->
+                    val child = measurable.measure(constraints)
+                    val p = settings.padding
+                    val lift = creditLift(p.left, p.top + constraints.maxHeight, child.width, child.height, obstacles)
+                        .coerceAtMost(constraints.maxHeight - child.height)
+                    layout(child.width, child.height + lift) { child.place(0, 0) }
+                },
             )
         }
         if (!status.loading && status.reason in setOf(Reason.FAILED, Reason.TIMEOUT, Reason.ALIGNMENT, Reason.OFFLINE)) {

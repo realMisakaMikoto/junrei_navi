@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.BuildConfig
+import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.ui.TestTags
@@ -86,7 +87,7 @@ class LivePagesInstrumentedTest {
                 val f = h.deck.nativeFrames
                 val line = "LIVE stage=${h.scene} engine=${stat.engine} reason=${stat.reason} ready=${stat.ready}" +
                     " ms=${stat.elapsed} auth=${stat.auth} views=${h.deck.mounted}/${h.deck.released}" +
-                    " loaded=${f.loaded} tile=${f.tile} render=${f.rendered} draw=${f.drawn} match=${f.matched}" +
+                    " gaps=${h.deck.drawsWithoutMap} loaded=${f.loaded} tile=${f.tile} render=${f.rendered} draw=${f.drawn} match=${f.matched}" +
                     " correction=${f.corrected} anchorDp=${f.lastAlignment?.anchorDp} scale=${f.lastAlignment?.scaleError}"
                 InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
                     putString("stream", "\n$line\n")
@@ -127,10 +128,11 @@ class LivePagesInstrumentedTest {
         click("walk-request")
         click("walk-confirm")
         checkLine(true)
-        rule.runOnIdle { host.zoom(-8f) }
+        val previewZoom = rule.runOnIdle { host.position.zoom }
+        rule.runOnIdle { host.zoom(7f - previewZoom) }
         ready(Engine.GLOBAL)
         checkLine(false)
-        rule.runOnIdle { host.zoom(8f) }
+        rule.runOnIdle { host.zoom(previewZoom - 7f) }
         ready(Engine.MAINLAND)
         checkLine(true)
         click("page-master")
@@ -308,26 +310,59 @@ class LivePagesInstrumentedTest {
         open(StudyPage.DISCOVERY)
         val page = rule.runOnIdle { host }
         val inland = requireNotNull(SampleScene.find("西安")).copy(zoom = 10f)
-        val coast = SampleScene.shanghai.copy(zoom = inland.zoom)
-        rule.runOnIdle { host.place(inland) }
-        ready(Engine.MAINLAND)
-        val issued = rule.runOnIdle {
-            assertEquals(inland, host.position)
-            assertTrue(host.onVerifiedStreet)
-            host.deck.nativeFrames.issued
+        val sichuan = requireNotNull(SampleScene.find("成都")).copy(zoom = inland.zoom)
+        val city = inland.copy(center = GeoPoint(31.14, 121.43))
+        val sea = city.copy(center = GeoPoint(31.6, 122.6))
+        val initialGaps = rule.runOnIdle { page.deck.drawsWithoutMap }
+        for (target in listOf(inland, sichuan, city, city.copy(zoom = 10.5f))) {
+            rule.runOnIdle { host.place(target) }
+            ready(Engine.MAINLAND)
+            rule.runOnIdle {
+                assertEquals(target, host.position)
+                assertTrue(host.onVerifiedStreet)
+            }
         }
-        rule.runOnIdle { host.place(coast) }
+        val issued = rule.runOnIdle { host.deck.nativeFrames.issued }
+        rule.runOnIdle { host.place(sea) }
         ready(Engine.GLOBAL)
         rule.runOnIdle {
-            assertEquals(coast, host.position)
+            assertEquals(sea, host.position)
             assertEquals(issued, host.deck.nativeFrames.issued)
-            host.place(inland)
+            host.place(city)
         }
         ready(Engine.MAINLAND)
         rule.runOnIdle {
             assertSame(page, host)
-            assertEquals(inland, host.position)
+            assertEquals(city, host.position)
             assertTrue(host.onVerifiedStreet)
+            assertEquals("No intermediate empty deck", initialGaps, host.deck.drawsWithoutMap)
+        }
+    }
+
+    @Test fun chengduProvinceAndStreetReturnWithoutTouchingTheMapOrRemovingTheOldFrame() {
+        open(StudyPage.DISCOVERY)
+        val inland = requireNotNull(SampleScene.find("成都"))
+        val wide = inland.copy(zoom = 5f)
+        rule.runOnIdle { host.place(wide) }
+        ready(Engine.GLOBAL)
+        val gaps = rule.runOnIdle { host.deck.drawsWithoutMap }
+        for (level in listOf(7.5f, 9f, 12f, 15f, 10f, 8f)) {
+            val target = inland.copy(zoom = level)
+            rule.runOnIdle { host.place(target) }
+            ready(Engine.MAINLAND)
+            rule.runOnIdle {
+                assertTrue(host.onVerifiedStreet)
+                assertEquals(target, host.position)
+                assertEquals(gaps, host.deck.drawsWithoutMap)
+            }
+        }
+        val before = rule.runOnIdle { host.deck.nativeFrames.issued }
+        rule.runOnIdle { host.place(wide) }
+        ready(Engine.GLOBAL)
+        rule.runOnIdle {
+            assertEquals(before, host.deck.nativeFrames.issued)
+            assertEquals(gaps, host.deck.drawsWithoutMap)
+            assertNull(book.app.baiduRouteConsent.agreed.value)
         }
     }
 

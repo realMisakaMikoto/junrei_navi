@@ -36,8 +36,8 @@ internal data class ViewRequest(
     val theme: Long = 0,
 ) {
     fun decide(current: Engine?, rights: Access = access): Decision {
-        // A jump between two mainland areas can cross water. Retire the old surface before
-        // applying any command, then assess the destination with the stricter entry margin.
+        // A jump between mainland areas can cross water. Never move the old surface
+        // along that path. A new one needs the stricter destination entry check.
         val restart = current == Engine.MAINLAND && coverage.keep != Coverage.INSIDE
         val area = if (restart) coverage.entry else coverage.forEngine(current)
         val decision = BasemapPolicy.decide(snapshot.scene, rights, area, current,
@@ -67,6 +67,7 @@ internal class SwitchCoordinator(
     private var handoff: CameraSnapshot? = null
     private var ready: Alignment? = null
     private var measured: Alignment? = null
+    private var measuredSnapshot: CameraSnapshot? = null
     private var appliedAt = 0L
     private var confirmed: Frame? = null
     private var pressed: Frame? = null
@@ -76,6 +77,22 @@ internal class SwitchCoordinator(
     private var closed = false
     private data class Backoff(val until: Long, val cause: Reason)
     private val retryAfter = mutableMapOf<Engine, Backoff>()
+    private var retriedTimeout = false
+
+    // One fresh coverage check after a cold SDK timeout. A recovered connection must not
+    // require a nudge. No automatic loop on repeated timeouts, bad keys or alignment errors.
+    val retryDelayMs: Long? get() {
+        val cooldown = retryAfter[Engine.MAINLAND] ?: return null
+        if (retriedTimeout || cooldown.cause != Reason.TIMEOUT || decision?.target != Engine.MAINLAND ||
+            active?.view?.engine != Engine.GLOBAL || candidate != null || !selectable) return null
+        return (cooldown.until - now()).coerceAtLeast(0L)
+    }
+
+    fun takeTimeoutRetry(): Boolean {
+        if (retryDelayMs != 0L) return false
+        retriedTimeout = true
+        return true
+    }
     private fun cooling(engine: Engine?) = retryAfter[engine]?.takeIf { now() < it.until }
     var active: Frame? = null
         private set
@@ -91,7 +108,7 @@ internal class SwitchCoordinator(
         request?.interaction?.busy == false
     val waitingForFrame get() = !holdingPrevious && active != null && confirmed != active && request?.interaction?.busy == false
     val switching get() = candidate != null || decision?.target?.let {
-        it != active?.view?.engine && cooling(it) == null
+        (holdingPrevious || it != active?.view?.engine) && cooling(it) == null
     } == true
     val idleRemainingMs get() = (IDLE_MS - (now() - stableSince)).coerceAtLeast(0L)
     val remainingMs get() = if (candidate == null) (TIMEOUT_MS - (now() - appliedAt)).coerceAtLeast(0L)
@@ -136,7 +153,10 @@ internal class SwitchCoordinator(
         discardCandidate()
         stableSince = now()
         val sameAccess = lastAccess == next.access
-        if (!sameAccess) retryAfter.clear()
+        if (!sameAccess) {
+            retryAfter.clear()
+            retriedTimeout = false
+        }
         lastAccess = next.access
         request = next
         if (active?.theme?.let { it != next.theme } == true) dropActive()
@@ -159,18 +179,24 @@ internal class SwitchCoordinator(
             }
             host.release(opening.view)
         }
-        // Do not send an unsafe zoom, even briefly. Retain only a previously proven frame that
-        // the worker rechecked with current margins. Revocation, flights and resize still stop it.
+        // Keep only a separately authorized, stationary view. Never send it the outbound
+        // camera. The old frame stays visible but no stale selection can be made on it.
         val shown = active
-        holdingPrevious = choice.stopCurrent && choice.reason == Reason.AREA && choice.target == Engine.GLOBAL &&
-            current == Engine.MAINLAND && next.access.concurrentViewsAllowed && sameAccess &&
-            !next.interaction.forceGlobal && next.coverage.keep == Coverage.MIXED && measured != null &&
+        val visualChange = choice.target == Engine.GLOBAL && (choice.reason == Reason.AREA || choice.reason == Reason.COMMAND) ||
+            choice.target == Engine.MAINLAND && choice.reason == Reason.STREET
+        holdingPrevious = choice.stopCurrent && visualChange && current == Engine.MAINLAND &&
+            next.access.concurrentViewsAllowed && sameAccess &&
             shown != null && shown.version == next.coverage.permittedPrevious &&
             shown.version.layout == next.snapshot.camera.version.layout
         if (choice.stopCurrent && !holdingPrevious) dropActive()
         // A disallowed target is never sent to the old map, even for the first frame of a flight.
         val old = active
-        if (!holdingPrevious && old != null && (old.version != next.snapshot.camera.version || old.access != next.access.revision ||
+        // A consent change does not move the global map. Use its proven frame, rather
+        // than issue a no-op camera command that may never generate a fresh idle event.
+        if (old?.view?.engine == Engine.GLOBAL && choice.target == Engine.MAINLAND &&
+            measured != null && measuredSnapshot == next.snapshot) {
+            confirmed = old
+        } else if (!holdingPrevious && old != null && (old.version != next.snapshot.camera.version || old.access != next.access.revision ||
                 previous?.snapshot != next.snapshot || confirmed != old)) {
             val frame = frame(old.view, next)
             confirmed = null
@@ -196,8 +222,13 @@ internal class SwitchCoordinator(
                     host.commit(loading.view, old?.view)
                     holdingPrevious = false
                     active = loading
+                    if (loading.view.engine == Engine.MAINLAND) {
+                        retryAfter.remove(Engine.MAINLAND)
+                        retriedTimeout = false
+                    }
                     confirmed = loading
                     measured = ready
+                    measuredSnapshot = next.snapshot
                     candidate = null
                     handoff = null
                     ready = null
@@ -215,7 +246,7 @@ internal class SwitchCoordinator(
             return
         }
         var target = decision?.target ?: return
-        if (target == active?.view?.engine) return
+        if (!holdingPrevious && target == active?.view?.engine) return
         if (cooling(target) != null) {
             if (active != null || target == Engine.GLOBAL || !next.access.globalAllowed) return
             target = Engine.GLOBAL
@@ -259,6 +290,7 @@ internal class SwitchCoordinator(
             ready = alignment
         } else {
             measured = alignment
+            measuredSnapshot = request?.snapshot
             confirmed = frame
         }
     }
@@ -276,6 +308,7 @@ internal class SwitchCoordinator(
 
     fun retry() {
         retryAfter.clear()
+        retriedTimeout = false
         tick()
     }
 
@@ -313,6 +346,7 @@ internal class SwitchCoordinator(
         active = null
         confirmed = null
         measured = null
+        measuredSnapshot = null
         if (discarded != null) host.release(discarded.view)
     }
 

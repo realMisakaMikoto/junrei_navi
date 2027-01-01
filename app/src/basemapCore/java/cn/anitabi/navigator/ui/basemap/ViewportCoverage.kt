@@ -9,6 +9,7 @@ import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.Envelope
 import org.locationtech.jts.geom.GeometryFactory
 import org.locationtech.jts.geom.Polygon
+import org.locationtech.jts.geom.prep.PreparedGeometry
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import org.locationtech.jts.index.strtree.STRtree
 import org.locationtech.jts.operation.union.UnaryUnionOp
@@ -38,7 +39,7 @@ internal data class CoverageResult(
     val entry: Coverage,
     /** Moving an existing surface must also cover the whole path to the destination. */
     val keep: Coverage,
-    /** A wide zoom can be blocked while the already displayed, independently checked view stays still. */
+    /** Only the independently checked previous camera may stay visible while its replacement loads. */
     val permittedPrevious: ViewVersion? = null,
 ) {
     fun forEngine(engine: Engine?) = if (engine == Engine.MAINLAND) keep else entry
@@ -48,7 +49,10 @@ internal data class CoverageResult(
  * No routing classifier, coastal expansion or point sampling. The index is immutable after construction.
  * A caller with no approved request geometry must use unavailable, including for an existing routing asset.
  */
-internal class ViewportCoverage private constructor(private val index: STRtree?) {
+internal class ViewportCoverage private constructor(
+    private val index: STRtree?,
+    private val estuaries: PreparedGeometry? = null,
+) {
     private class Piece(val kind: AreaKind, val polygon: Polygon) {
         val prepared = PreparedGeometryFactory.prepare(polygon)
     }
@@ -56,7 +60,11 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
 
     fun classify(bounds: RequestBounds?): Coverage = classify(bounds, overview = null)
 
-    private fun classify(bounds: RequestBounds?, overview: GeoPoint?): Coverage {
+    private fun classify(
+        bounds: RequestBounds?,
+        overview: GeoPoint?,
+        visible: RequestBounds? = bounds,
+    ): Coverage {
         if (bounds == null || !bounds.valid || index == null) return Coverage.UNKNOWN
         return try {
             val envelope = Envelope(bounds.west, bounds.east, bounds.south, bounds.north)
@@ -77,6 +85,16 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
                 !mainland -> Coverage.EXCLUDED
                 excluded -> Coverage.MIXED
                 pieces.any { it.prepared.containsProperly(view) } -> Coverage.INSIDE
+                // A river mouth is not an international boundary. The whole swept and
+                // padded view must fit the verified interior, and the screen itself must
+                // include mainland land. A margin extending to land cannot qualify open water.
+                estuaries?.containsProperly(view) == true && visible != null && visible.valid -> {
+                    val screen = factory.toGeometry(Envelope(visible.west, visible.east, visible.south, visible.north))
+                    val landOnScreen = pieces.any {
+                        it.kind == AreaKind.MAINLAND && it.prepared.intersects(screen) && !it.polygon.touches(screen)
+                    }
+                    if (landOnScreen) Coverage.INSIDE else Coverage.MIXED
+                }
                 else -> Coverage.MIXED
             }
         } catch (_: RuntimeException) {
@@ -94,17 +112,18 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
         // the close-up's wide pixel margin to the overview can falsely push it across a coast.
         val endMargin = margins(camera)
         val startMargin = previous?.let(margins)
-        val entry = classify(camera.footprint(endMargin.enterPx), camera.position.center)
+        val visible = camera.footprint(0f)
+        val entry = classify(camera.footprint(endMargin.enterPx), camera.position.center, visible)
         val end = camera.footprint(endMargin.keepPx)
         val start = if (previous != null && startMargin != null) previous.footprint(startMargin.keepPx) else null
         val keep = when {
-            previous == null -> classify(end, camera.position.center)
+            previous == null -> classify(end, camera.position.center, visible)
             start == null || end == null -> Coverage.UNKNOWN
-            else -> classify(start.including(end))
+            else -> classify(start.including(end), null, visible)
         }
         val stillPermitted = previous?.takeIf {
-            keep == Coverage.MIXED && it.layout == camera.layout && camera.position.zoom < it.position.zoom &&
-                classify(start) == Coverage.INSIDE
+            (keep == Coverage.INSIDE || keep == Coverage.MIXED) && it.layout == camera.layout &&
+                classify(start, null, it.footprint(0f)) == Coverage.INSIDE
         }
         CoverageResult(camera.version, entry, keep, stillPermitted?.version)
     }
@@ -119,7 +138,8 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
             requested.position.zoom >= previous.position.zoom) return@withContext requested
         val old = previous.footprint(margins(previous).keepPx) ?: return@withContext requested
         val end = requested.footprint(margins(requested).keepPx) ?: return@withContext requested
-        if (classify(old.including(end)) != Coverage.MIXED || classify(old) != Coverage.INSIDE) {
+        if (classify(old.including(end), null, requested.footprint(0f)) != Coverage.MIXED ||
+            classify(old, null, previous.footprint(0f)) != Coverage.INSIDE) {
             return@withContext requested
         }
         // Recover the fixed screen point of the pinch from the two WGS-84 cameras. A shift
@@ -138,7 +158,8 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
             val level = (safe.position.zoom + outside) * .5f
             val probe = previous.move(focus, focus, level - previous.position.zoom)
             val bounds = probe.footprint(margins(probe).keepPx) ?: return@withContext requested
-            if (classify(old.including(bounds)) == Coverage.INSIDE) safe = probe else outside = level
+            if (classify(old.including(bounds), null, probe.footprint(0f)) == Coverage.INSIDE) safe = probe
+            else outside = level
         }
         safe.copy(revision = requested.revision)
     }
@@ -151,7 +172,7 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
 
         /** Dissolve provincial seams once, not on every camera update. A hole or a boundary
          * touch still rejects the entire expanded view. Only verified assets feed a live trial. */
-        internal fun index(areas: List<Area>): ViewportCoverage {
+        internal fun index(areas: List<Area>, includeEstuaries: Boolean = false): ViewportCoverage {
             if (areas.none { it.kind == AreaKind.MAINLAND }) return unavailable
             return try {
                 val tree = STRtree()
@@ -174,7 +195,8 @@ internal class ViewportCoverage private constructor(private val index: STRtree?)
                     add(AreaKind.MAINLAND, land.getGeometryN(i) as? Polygon ?: return unavailable)
                 }
                 tree.build()
-                ViewportCoverage(tree)
+                val estuaries = if (includeEstuaries) EstuaryCoverage.build(land) else null
+                ViewportCoverage(tree, estuaries)
             } catch (_: RuntimeException) {
                 unavailable
             }

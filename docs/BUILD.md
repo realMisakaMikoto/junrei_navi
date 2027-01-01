@@ -48,7 +48,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 生成的 APK 位于 `app\build\outputs\apk\debug\app-debug.apk`。
 
-### v0.6.15 正式应用的大陆底图
+### v0.6.16 正式应用的大陆底图
 
 `app/src/basemapCore` 提供相机与策略，`src/streetMap` 提供地图宿主，`src/streetOnline` 提供权限、区域和请求检查，`src/streetPages` 接入实际页面。默认源码构建使用 `src/standardMap`，不含百度 Map 与 Util。独立试验样例和自建路线只进测试构建，正式应用的包名、签名、Android AK、区域数据和核准范围须逐项核实。
 
@@ -60,7 +60,7 @@ $analyzer = "$env:LOCALAPPDATA\Android\Sdk\cmdline-tools\latest\bin\apkanalyzer.
 python -B .github/scripts/audit-baidu-sdk.py --variant streetDebug --require-16k --apk app/build/outputs/apk/debug/app-debug.apk --apkanalyzer $analyzer
 ```
 
-发行维护者在明确核实正式应用服务范围、发行与用户资格、基础地图启用、境外请求被拒或强制零费用限制后，才可在本地受控签名流程中增加三个参数。
+发行维护者在明确核实正式应用服务范围、发行与用户资格、基础地图启用、长江口及杭州湾内水判定、切换期间双视图短时共存、境外请求被拒或强制零费用限制后，才可在本地受控签名流程中增加三个参数。
 
 ```powershell
 $street = @('-PANITABI_STREET_MAPS=true','-PANITABI_STREET_REVIEW=mainland-v1','-PANITABI_STREET_BILLING=zero-charge-cap')
