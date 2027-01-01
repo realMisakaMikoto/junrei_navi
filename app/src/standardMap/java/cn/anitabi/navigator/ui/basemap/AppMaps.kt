@@ -8,5 +8,6 @@ import cn.anitabi.navigator.ui.map.MapLibreRouteHost
 internal val appRouteMaps = MapLibreRouteHost
 internal val appDiscoveryMaps = MapLibreDiscoveryHost
 
+// Keep the no-op inline so the plain APK has no extra map runtime classes.
 @Composable
-internal fun AppMapWindow(content: @Composable () -> Unit) = content()
+internal inline fun AppMapWindow(content: @Composable () -> Unit) = content()
