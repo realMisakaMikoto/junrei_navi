@@ -98,6 +98,8 @@ class NavigationZoomInstrumentedTest {
         }
     }
 
+    // showUser animates through valid intermediate frames. Wait for the original follow zoom
+    // before inspecting alignment or starting a gesture on the returned map.
     private fun ready(engine: Engine, atZoom: (Float) -> Boolean): SampleController {
         try {
             rule.waitUntil(timeoutMillis = 15_000) {
@@ -156,6 +158,7 @@ class NavigationZoomInstrumentedTest {
         val host = ready(Engine.MAINLAND) { it > 15f }
         assertSame(initial, host)
         val original = rule.runOnIdle { host.deck.owner }
+        val followZoom = rule.runOnIdle { host.position.zoom }
         val mounts = rule.runOnIdle { host.deck.mounted }
         rule.runOnIdle { map.showOverview() }
         ready(Engine.MAINLAND) { it <= 11f }
@@ -167,7 +170,7 @@ class NavigationZoomInstrumentedTest {
             }
         }
         rule.runOnIdle { map.showUser() }
-        ready(Engine.MAINLAND) { it > 15f }
+        ready(Engine.MAINLAND) { it == followZoom }
         rule.runOnIdle { host.place(host.position.copy(zoom = 11.75f)) }
         ready(Engine.MAINLAND) { it == 11.75f }
         pinchOut()
@@ -206,6 +209,7 @@ class NavigationZoomInstrumentedTest {
         open(coastal = true)
         val host = ready(Engine.MAINLAND) { it > 15f }
         val original = rule.runOnIdle { host.deck.owner }
+        val followZoom = rule.runOnIdle { host.position.zoom }
         val seen = mutableListOf<BusinessCamera>()
         val mask = if (isLiveMap) runBlocking { host.approvedCoverage() } else StudyMap.coverage()
         fun reserve(view: BusinessCamera) = if (isLiveMap) MainlandCoverage.margins(view).keepPx
@@ -231,7 +235,7 @@ class NavigationZoomInstrumentedTest {
         assertTrue(commands.isNotEmpty())
         for (camera in commands) assertEquals(Coverage.INSIDE, mask.classify(camera.footprint(reserve(camera))))
         rule.runOnIdle { map.showUser() }
-        ready(Engine.MAINLAND) { it > 15f }
+        ready(Engine.MAINLAND) { it == followZoom }
         rule.runOnIdle {
             assertSame(original, host.deck.owner)
             state.value = state.value.copy(isRunning = false)
