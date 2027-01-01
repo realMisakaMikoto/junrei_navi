@@ -1,0 +1,135 @@
+"""Release smoke test on a disposable, pre-authorized AVD. No install, grants or screenshots."""
+
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import time
+from xml.etree import ElementTree
+
+PACKAGE = "cn.anitabi.navigator"
+# Authored Shanghai fixture. The caller supplies mock providers on the disposable AVD.
+POINTS = ("31.23500,121.48300", "31.23521,121.48308", "31.23489,121.48322")
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+
+def run(adb, serial, *args):
+    result = subprocess.run([adb, "-s", serial, *map(str, args)], capture_output=True, timeout=20)
+    require(result.returncode == 0, "ADB operation failed. Check the dedicated AVD.")
+    return result.stdout.decode("utf-8", errors="replace").strip()
+
+
+def check_device(call, serial, avd, apk):
+    require(re.fullmatch(r"emulator-[0-9]+", serial), "Emulator only")
+    require(re.fullmatch(r"junrei-weak-position-[a-z0-9-]+-37", avd), "Use a dedicated weak-position AVD")
+    require(call("emu", "avd", "name").splitlines()[:1] == [avd], "Wrong AVD")
+    require(call("shell", "getprop", "ro.kernel.qemu") == "1", "Not a virtual device")
+    require(call("shell", "getprop", "ro.build.version.sdk") == "37", "API 37 required")
+    installed = call("shell", "pm", "path", PACKAGE)
+    require(re.fullmatch(r"package:/data/app/[a-zA-Z0-9.=_/~-]+/base.apk", installed), "Check package")
+    digest = hashlib.sha256()
+    with apk.open("rb") as stream:
+        for part in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(part)
+    actual = call("shell", "sha256sum", installed.removeprefix("package:"))
+    require(actual.split()[:1] == [digest.hexdigest()], "Installed APK differs from release candidate")
+    permissions = call("shell", "dumpsys", "package", PACKAGE)
+    require("android.permission.ACCESS_FINE_LOCATION: granted=true" in permissions, "Confirm location on the AVD")
+    return digest.hexdigest()
+
+
+def locate_button(xml):
+    start, end = xml.find("<?xml"), xml.find("</hierarchy>")
+    require(0 <= start < end, "No foreground UI")
+    root = ElementTree.fromstring(xml[start:end + len("</hierarchy>")])
+    nodes = [node for node in root.iter("node") if node.get("package") == PACKAGE]
+    words = [node.get("text") or node.get("content-desc", "") for node in nodes]
+    require(any(s.startswith("百度地图 ·") for s in words), "Baidu attribution absent")
+    require(not any(s in ("重试街道图", "重试地图切换", "重新载入地图", "Mapbox") for s in words), "Fallback visible")
+    buttons = [node for node, word in zip(nodes, words) if word == "定位" and node.get("enabled") == "true"]
+    require(len(buttons) == 1, "Open discovery with the Locate button visible")
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", buttons[0].get("bounds", ""))
+    require(bounds, "Missing button bounds")
+    x, y, right, bottom = map(int, bounds.groups())
+    return (x + right) // 2, (y + bottom) // 2
+
+
+def street_view(dump):
+    require(re.search(r"(?m)^\s*ACTIVITY cn\.anitabi\.navigator/", dump), "Discovery is not foreground")
+    matches = re.findall(r"(?m)^\s*com\.baidu\.mapapi\.map\.TextureMapView\{([a-f0-9]+) V\.E", dump)
+    require(len(matches) == 1, "The street view lost input or disappeared")
+    return matches[0]
+
+
+def exercise(call):
+    def button():
+        return locate_button(call("exec-out", "uiautomator", "dump", "/dev/tty"))
+
+    def current(stage):
+        try:
+            return street_view(call("shell", "dumpsys", "activity", "top"))
+        except RuntimeError as error:
+            raise RuntimeError(f"{stage}: {error}") from None
+
+    def inject(point, accuracy):
+        for source in ("gps", "network"):
+            out = call("shell", "cmd", "location", "providers", "set-test-provider-location",
+                       source, "--location", point, "--accuracy", accuracy)
+            require(not out, "Configure the test providers on the disposable AVD first")
+
+    button()
+    owner = current("before test")
+    samples = 0
+    for index, point in enumerate(POINTS):
+        inject(point, 900)
+        x, y = button()
+        require(current("before drag") == owner, "Unexpected renderer before gesture")
+        # Short drag in the visible map, followed by a tap on the actual UI control.
+        call("shell", "input", "swipe", x // 2, y * 2 // 3, x * 3 // 5, y * 2 // 3, 280)
+        time.sleep(1)
+        x, y = button()
+        require(current("after drag") == owner, "Renderer changed during drag")
+        call("shell", "input", "tap", x, y)
+        start = time.monotonic()
+        updates = 0
+        while time.monotonic() - start < 6:
+            require(current(f"after Locate {index + 1}, sample {samples + 1}") == owner, "Locate replaced the street view")
+            samples += 1
+            if updates < 4 and time.monotonic() - start >= updates + 1:
+                inject(POINTS[(index + updates) % len(POINTS)], (650, 2600, 1050, 900)[updates])
+                updates += 1
+            time.sleep(.1)
+        require(updates == 4, "AVD too slow for the requested samples")
+        button()
+    require(current("after test") == owner, "Final street view changed")
+    return samples
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--adb", default="adb")
+    cli.add_argument("--serial", required=True)
+    cli.add_argument("--avd", required=True)
+    cli.add_argument("--apk", type=Path, required=True)
+    cli.add_argument("--reviewed-map", action="store_true", required=True)
+    args = cli.parse_args()
+    def call(*parameters):
+        return run(args.adb, args.serial, *parameters)
+
+    try:
+        digest = check_device(call, args.serial, args.avd, args.apk)
+        count = exercise(call)
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from None
+    except (OSError, ElementTree.ParseError, subprocess.TimeoutExpired):
+        raise SystemExit("Could not verify the isolated AVD or APK") from None
+    print(f"OK sha256={digest} gestures=3 locate=3 fixes=15 same_view_samples={count}")
+
+
+if __name__ == "__main__":
+    main()

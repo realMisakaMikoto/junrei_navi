@@ -8,7 +8,7 @@
   "hero.source": "在 GitHub 上看源码",
   "hero.note": "免费无广告 · Android 8.0 及以上",
   "hero.journal": "看看手帳",
-  "hero.version": "v0.6.16",
+  "hero.version": "v0.6.17",
   "hero.plan": "学会按天安排",
   "pick.caption": "示例行程有两天。先把 3 个地点加到 4 月 3 日，剩下 2 个留在草稿里。",
   "plan.move": "几站一起换日期？点「多选」，勾选待访地点，再点「批量改期」。选好新日期并确认，地点会按原顺序排到那一天的末尾。",
@@ -27,7 +27,7 @@
   "film.credits": "动画参考图取自应用内的 Anitabi 资料，版权归原权利人所有。路线规划使用 Google Maps。楼梯实景与地图来源如下。",
   "link.film": "https://afunnypersonlol0.site/junrei_navi/films/junrei-54-e68401a340c9.mp4",
 
-  "release.file": "anitabi-v0.6.16.apk",
+  "release.file": "anitabi-v0.6.17.apk",
   "release.notes": "发布说明",
 
   "viewer.close": "关闭大图",
@@ -94,11 +94,11 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.16.apk",
+  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.17.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
-  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.16/PRIVACY.md",
-  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.16/docs/PLACE_GUIDE.md",
-  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.16/docs/SELF_HOST.md",
+  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.17/PRIVACY.md",
+  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.17/docs/PLACE_GUIDE.md",
+  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.17/docs/SELF_HOST.md",
   "link.home": "https://afunnypersonlol0.site/"
 }

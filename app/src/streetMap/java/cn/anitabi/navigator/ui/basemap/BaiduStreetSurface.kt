@@ -192,7 +192,7 @@ internal class BaiduStreetSurface(
                     if (valid) finish()
                     else if (failed != null && failed == current) {
                         verified = null
-                        events.failed(failed)
+                        events.failed(failed, Reason.TILES)
                     }
                 }
             }
@@ -251,7 +251,7 @@ internal class BaiduStreetSurface(
     private fun finish(previous: Alignment? = null, rechecking: Boolean = false) {
         val frame = issued ?: return
         if (pendingRead != null || rendered != frame || current != frame || destroyed ||
-            !loaded || !installed || !renderFinished) return
+            !loaded || !installed) return
         val actual = map.mapStatus ?: return
         if (!trial.permits(snapshot, zoom, anchor)) return
         stats.mismatch = mismatch(actual)
@@ -260,6 +260,12 @@ internal class BaiduStreetSurface(
             return
         }
         if (validData == false || (!firstTile && validData != true)) return
+        if (!renderFinished) {
+            // At this point a post-command DrawFrame and a matching live status agree.
+            // Tiles alone, or a MapLoaded callback alone, never buy extra time.
+            events.awaitingRender(frame)
+            return
+        }
         val measurement = snapshot.measure(::project)
         stats.lastAlignment = measurement
         if (!trial.projection.usableReading(snapshot, zoom, anchor, measurement, previous)) {

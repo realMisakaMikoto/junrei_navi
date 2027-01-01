@@ -44,7 +44,7 @@ internal fun rememberStudyBook(): Book {
                     camera.zoom.toDouble(), camera.bearing.toDouble())
             }
             override fun autoSeries() = false
-        }, StudyData, saved)
+        }, StudyData, saved, locationSource = StudyData)
     }
     val selection: SearchViewModel = viewModel { SearchViewModel(app.bangumiApi, app.pilgrimageRepository, isOffline = { true }) }
     return remember(app, pages, scope) {
@@ -124,7 +124,7 @@ internal fun StudyHome(book: Book, page: StudyPage, open: (StudyPage) -> Unit) {
             onPlan = { open(StudyPage.PREVIEW) },
             onOpenTrips = { open(StudyPage.SAVED) },
             onSettings = { controls.options = true },
-            onLocate = { discovery.showAt(SampleScene.stop.coordinate) },
+            onLocate = { discovery.locate() },
             onResetBearing = discovery::resetBearing,
             onImagesEnabled = { images = it },
             onScenePreviews = { previews = it },

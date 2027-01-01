@@ -168,7 +168,7 @@ class SwitchCoordinatorTest {
         assertEquals(Engine.GLOBAL, host.input?.engine)
     }
 
-    @Test fun onlyTheInitialGlobalTextureGetsColdStartTimeAndStillNeedsProof() {
+    @Test fun firstGlobalTextureAfterPermissionOrBackgroundNeedsColdStartTimeAndProof() {
         val opening = SwitchCoordinator(host, firstGlobalMs = SwitchCoordinator.COLD_GLOBAL_MS) { time }
         host.applied = { opening.rendered(it, ok) }
         opening.submit(next(9f, area = Coverage.MIXED))
@@ -191,7 +191,13 @@ class SwitchCoordinatorTest {
         assertSame(first.view, opening.active?.view)
         opening.background()
         opening.submit(next(9f, area = Coverage.MIXED))
-        assertEquals(3_000L, opening.remainingMs)
+        assertEquals(10_000L, opening.remainingMs)
+        time += 3_500L
+        opening.tick()
+        assertFalse(opening.selectable)
+        opening.rendered(requireNotNull(opening.candidate), ok)
+        opening.tick()
+        assertTrue(opening.selectable)
         opening.close()
     }
 
@@ -363,10 +369,10 @@ class SwitchCoordinatorTest {
         assertSame(global, host.input)
         assertEquals(30_000L, page.retryDelayMs)
         advance(29_999)
-        assertFalse(page.takeTimeoutRetry())
+        assertFalse(page.takeStreetRetry())
         time++
-        assertTrue(page.takeTimeoutRetry())
-        assertFalse(page.takeTimeoutRetry())
+        assertTrue(page.takeStreetRetry())
+        assertFalse(page.takeStreetRetry())
         page.submit(next(), page.interrupt())
         advance(200)
         advance(3000)
@@ -375,7 +381,29 @@ class SwitchCoordinatorTest {
         page.submit(next(access = grants.copy(consent = false)))
         assertNull(page.retryDelayMs)
         page.close()
-        assertFalse(page.takeTimeoutRetry())
+        assertFalse(page.takeStreetRetry())
+    }
+
+    @Test fun invalidTilesGetOneFreshCheckButAnAuthOrAlignmentFailureDoesNotRetryItself() {
+        overview()
+        val original = page.active?.view
+        for (cause in listOf(Reason.FAILED, Reason.ALIGNMENT, Reason.TILES)) {
+            page.submit(next())
+            page.retry()
+            advance(200)
+            page.fail(requireNotNull(page.candidate), cause)
+            assertSame(original, page.active?.view)
+            if (cause != Reason.TILES) assertNull(page.retryDelayMs)
+        }
+        assertEquals(30_000L, page.retryDelayMs)
+        time += 30_000
+        assertTrue(page.takeStreetRetry())
+        page.submit(next(), page.interrupt())
+        advance(200)
+        page.fail(requireNotNull(page.candidate), Reason.TILES)
+        assertNull(page.retryDelayMs)
+        assertTrue(page.selectable)
+        assertSame(original, page.active?.view)
     }
 
     @Test fun anInterruptedPinchCanKeepOnlyTheLastCheckedStreetCameraWhileGlobalLoads() {
@@ -547,6 +575,142 @@ class SwitchCoordinatorTest {
         other.close()
         assertEquals(101, host.mounts.size)
         assertEquals(host.mounts.size, host.releases.size)
+    }
+
+    private fun startDiscoveryHandoff(): Frame {
+        val request = next()
+        page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.DISCOVERY)))
+        advance(200)
+        return requireNotNull(page.candidate)
+    }
+
+    @Test fun matchingStreetDrawAndTilesBuyTimeForTheActualFinishButNeverReplaceIt() {
+        overview()
+        val old = requireNotNull(page.active).view
+        val incoming = startDiscoveryHandoff()
+        advance(1_500)
+        page.awaitingRender(incoming)
+        assertEquals(4_500L, page.remainingMs)
+        advance(2_000)
+        page.awaitingRender(incoming)
+        page.rendered(incoming, ok.copy(renderedAfterCommand = false))
+        assertEquals(2_500L, page.remainingMs)
+        assertSame(old, host.input)
+        assertTrue(page.selectable)
+        finish()
+        assertEquals(3_500L, page.lastElapsedMs)
+        assertSame(incoming.view, host.input)
+    }
+
+    @Test fun aPartlyDrawnGlobalCandidateKeepsTheOldStreetFixedUntilTheFullFrame() {
+        street()
+        val previous = requireNotNull(page.active)
+        val overseas = next(area = Coverage.MIXED)
+        val issued = host.commands.size
+        page.submit(overseas.copy(
+            snapshot = overseas.snapshot.copy(scene = Scene.DISCOVERY),
+            coverage = overseas.coverage.copy(permittedPrevious = previous.version),
+        ))
+        advance(200)
+        val global = requireNotNull(page.candidate)
+        page.awaitingRender(global)
+        advance(3_100)
+        assertSame(previous.view, host.input)
+        assertTrue(page.holdingPrevious)
+        assertFalse(page.selectable)
+        assertEquals(listOf(Engine.GLOBAL), host.commands.drop(issued).map { it.first })
+        finish()
+        assertSame(global.view, host.input)
+    }
+
+    @Test fun aStaleDrawNoDrawOrNoVisibleFallbackNeverExtendsTheDeadline() {
+        overview()
+        val stale = startDiscoveryHandoff()
+        val fresh = startDiscoveryHandoff()
+        page.awaitingRender(stale)
+        assertEquals(3_000L, page.remainingMs)
+        time += 3_000
+        page.awaitingRender(fresh)
+        page.tick()
+        assertNull(page.candidate)
+        assertTrue(page.selectable)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        page.background()
+        page.retry()
+        val lone = startDiscoveryHandoff()
+        page.awaitingRender(lone)
+        assertEquals(3_000L, page.remainingMs)
+    }
+
+    @Test fun renderGraceIsBoundedEvenWithRepeatedDrawsAndRevocationIsImmediate() {
+        overview()
+        val incoming = startDiscoveryHandoff()
+        repeat(6) {
+            page.awaitingRender(incoming)
+            advance(1_000)
+        }
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertNull(page.candidate)
+        assertTrue(page.selectable)
+        page.interrupt()
+        page.retry()
+        val replacement = startDiscoveryHandoff()
+        page.awaitingRender(replacement)
+        advance(3_500)
+        page.submit(next(access = grants.copy(consent = false)))
+        page.rendered(replacement, ok)
+        advance(50)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+        assertEquals(1, host.live.size)
+    }
+
+    @Test fun visibleGlobalPoseCanPrepareStreetWhileLocationLayersKeepRendering() {
+        overview()
+        val stale = requireNotNull(page.active)
+        host.applied = {}
+        val request = next()
+        page.submit(request)
+        val global = requireNotNull(page.active)
+        assertFalse(page.observeGlobal(stale, ok.alignment))
+        assertFalse(page.observeGlobal(global, null))
+        assertFalse(page.observeGlobal(global, ok.alignment!!.copy(anchorDp = 9f)))
+        assertTrue(page.observeGlobal(global, ok.alignment.copy(dx = -2f, dy = 3f)))
+        advance(199)
+        assertNull(page.candidate)
+        advance(1)
+        val street = requireNotNull(page.candidate)
+        assertEquals(Engine.MAINLAND, street.view.engine)
+        assertEquals(request.snapshot.pixel.x + 2f, host.commands.last().second.pixel.x)
+        assertFalse(page.selectable)
+        assertFalse(page.observeGlobal(street, ok.alignment))
+        page.rendered(street, ok.copy(renderedAfterCommand = false))
+        advance(500)
+        assertSame(global.view, host.input)
+        assertFalse(page.selectable)
+        finish()
+        assertSame(street.view, host.input)
+        assertFalse(page.observeGlobal(global, ok.alignment))
+        assertEquals(1, host.live.size)
+    }
+
+    @Test fun globalPoseCannotPromoteUnreadyViewsOrSurviveAChangeInIntent() {
+        page.submit(next(area = Coverage.EXCLUDED))
+        assertFalse(page.observeGlobal(requireNotNull(page.candidate), ok.alignment))
+        finish()
+        host.applied = {}
+        page.submit(next())
+        assertTrue(page.observeGlobal(requireNotNull(page.active), ok.alignment))
+        page.submit(next(access = grants.copy(consent = false)), page.interrupt())
+        val current = requireNotNull(page.active)
+        assertFalse(page.observeGlobal(current, ok.alignment))
+        advance(500)
+        assertFalse(page.selectable)
+        assertNull(page.candidate)
+        page.submit(next(access = grants.copy(concurrentViewsAllowed = false)))
+        assertFalse(page.observeGlobal(requireNotNull(page.active), ok.alignment))
+        advance(500)
+        assertNull(page.candidate)
+        assertEquals(1, host.mounts.size)
     }
 
     @Test fun waitForTheLatestActiveFrameAndUseItsMeasuredPixelInsteadOfTheModelPixel() {

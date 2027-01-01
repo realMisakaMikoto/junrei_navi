@@ -76,6 +76,25 @@ class CoverageTest {
         assertThrows(IllegalArgumentException::class.java) { Margins(0f, 0f) }
     }
 
+    @Test fun locateRequiresAContinuousMainlandPathAtTheWidestZoom() = runBlocking {
+        val area = cover(land.copy(holes = listOf(cut)))
+        val from = camera(12f, point = GeoPoint(6.0, 3.0))
+        val close = camera(16f, point = GeoPoint(6.04, 3.06))
+        val beyond = camera(16f, point = GeoPoint(6.0, 8.0))
+        assertTrue(area.coversLocate(from, close))
+        assertTrue(area.coversLocate(from, close.copy(position = close.position.copy(zoom = 12f))))
+        assertEquals(Coverage.INSIDE, area.check(beyond).entry)
+        assertFalse(area.coversLocate(from, beyond))
+        val edge = camera(19f, point = GeoPoint(6.0, 4.96))
+        assertEquals(Coverage.INSIDE, area.check(edge).entry)
+        assertFalse(area.coversLocate(from, edge))
+        assertFalse(area.coversLocate(close, from))
+        assertFalse(area.coversLocate(from, close.copy(layout = close.layout.copy(version = 2))))
+        assertFalse(area.coversLocate(from, camera(16f, point = GeoPoint(6.0, 16.0))))
+        assertFalse(area.coversLocate(from, camera(16f, point = GeoPoint(6.0, 179.99))))
+        assertFalse(ViewportCoverage.unavailable.coversLocate(from, close))
+    }
+
     @Test fun theSearchCardMayMoveOverAFrozenMapButTheSurfaceCannotChangeSize() = runBlocking {
         val index = cover(land, Area(AreaKind.EXCLUDED, box(4,4,6,6)))
         val from = camera(point = GeoPoint(2.0, 2.0))

@@ -22,7 +22,7 @@ internal object DiscoveryPages : DiscoveryMapHost {
         val overlay = remember(state, scene.density) {
             DiscoveryPageOverlay(state, scene.density, scene.darkTheme)
         }
-        val host = rememberPage(controls, overlay, scene.startCamera ?: INITIAL_OVERVIEW,
+        val host = rememberPage(controls, overlay, scene.startCamera?.restoredDiscoveryView() ?: INITIAL_OVERVIEW,
             onPosition = { (state.adapter as? PageDiscoveryAdapter)?.moved() },
             onStatus = { (state.adapter as? PageDiscoveryAdapter)?.rendered(it) })
         SideEffect {

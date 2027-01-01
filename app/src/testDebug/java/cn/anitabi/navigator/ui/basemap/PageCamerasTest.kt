@@ -15,6 +15,18 @@ class PageCamerasTest {
     private val here = SampleScene.stop.coordinate
     private val layout = MapLayout(1080, 2140, DiscoveryMapPadding(32, 160, 48, 940), 3f, 7)
 
+    @Test fun restoredBearingCannotLockTheMapWhenTheCompassIsHidden() {
+        val saved = DiscoveryCameraPosition(here, 13.375f)
+        for (bearing in listOf(0f, 0.001f, -0.74f, 1f, 359f, 359.99f, 360.25f)) {
+            assertEquals(saved, saved.copy(bearing = bearing).restoredDiscoveryView())
+        }
+        for (bearing in listOf(1.01f, 15f, 90f, 358.9f)) {
+            val turned = saved.copy(bearing = bearing)
+            assertSame(turned, turned.restoredDiscoveryView())
+        }
+        assertEquals(.5f, RoutePose(here, 14.0, .5).businessPosition().bearing)
+    }
+
     @Test fun routeScaleIsCheckedInPhysicalScreenPixels() {
         val pose = RoutePose(here, 14.0, 0.0)
         val camera = BusinessCamera(pose.businessPosition(), layout, 4)

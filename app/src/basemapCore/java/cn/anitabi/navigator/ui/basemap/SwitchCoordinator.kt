@@ -67,6 +67,7 @@ internal class SwitchCoordinator(
     private var handoff: CameraSnapshot? = null
     private var ready: Alignment? = null
     private var measured: Alignment? = null
+    private var sourcePose: Alignment? = null
     private var measuredSnapshot: CameraSnapshot? = null
     private var appliedAt = 0L
     private var confirmed: Frame? = null
@@ -77,20 +78,21 @@ internal class SwitchCoordinator(
     private var closed = false
     private data class Backoff(val until: Long, val cause: Reason)
     private val retryAfter = mutableMapOf<Engine, Backoff>()
-    private var retriedTimeout = false
+    private var retriedStreet = false
 
-    // One fresh coverage check after a cold SDK timeout. A recovered connection must not
+    // One fresh coverage check after an SDK timeout or invalid map data. Recovery must not
     // require a nudge. No automatic loop on repeated timeouts, bad keys or alignment errors.
     val retryDelayMs: Long? get() {
         val cooldown = retryAfter[Engine.MAINLAND] ?: return null
-        if (retriedTimeout || cooldown.cause != Reason.TIMEOUT || decision?.target != Engine.MAINLAND ||
+        if (cooldown.cause != Reason.TIMEOUT && cooldown.cause != Reason.TILES) return null
+        if (retriedStreet || decision?.target != Engine.MAINLAND ||
             active?.view?.engine != Engine.GLOBAL || candidate != null || !selectable) return null
         return (cooldown.until - now()).coerceAtLeast(0L)
     }
 
-    fun takeTimeoutRetry(): Boolean {
+    fun takeStreetRetry(): Boolean {
         if (retryDelayMs != 0L) return false
-        retriedTimeout = true
+        retriedStreet = true
         return true
     }
     private fun cooling(engine: Engine?) = retryAfter[engine]?.takeIf { now() < it.until }
@@ -142,6 +144,7 @@ internal class SwitchCoordinator(
         request = null
         decision = null
         confirmed = null
+        sourcePose = null
         stableSince = now()
         return ++intent
     }
@@ -149,13 +152,14 @@ internal class SwitchCoordinator(
     fun submit(next: ViewRequest, expectedIntent: Long = intent) {
         if (closed || expectedIntent != intent || next.coverage.version != next.snapshot.camera.version || next == request) return
         val previous = request
+        sourcePose = null
         pressed = null
         discardCandidate()
         stableSince = now()
         val sameAccess = lastAccess == next.access
         if (!sameAccess) {
             retryAfter.clear()
-            retriedTimeout = false
+            retriedStreet = false
         }
         lastAccess = next.access
         request = next
@@ -209,6 +213,26 @@ internal class SwitchCoordinator(
         tick()
     }
 
+    /** An authorized old map is still visible and the candidate drew the requested
+     * camera, but its finish callback can lag. This signal is never frame proof and
+     * cannot reset the original start time or extend an empty screen. */
+    fun awaitingRender(frame: Frame) {
+        if (frame != candidate || frame.correction != 0 || active == null || now() - started >= TIMEOUT_MS ||
+            request?.snapshot?.scene != Scene.DISCOVERY || request?.access?.concurrentViewsAllowed != true) return
+        mountTimeout = RENDER_LIMIT_MS
+    }
+
+    /** An already visible global map can report a matching camera while still fetching
+     * tiles or updating its location layers. Use only its measured scale and pixel. This
+     * can never confirm a frame, enable taps, or commit an incomplete destination. */
+    fun observeGlobal(frame: Frame, alignment: Alignment?): Boolean {
+        if (frame != active || frame.view.engine != Engine.GLOBAL || !waitingForFrame || candidate != null ||
+            request?.access?.concurrentViewsAllowed != true || decision?.target != Engine.MAINLAND ||
+            sourcePose != null || alignment?.acceptable != true) return false
+        sourcePose = alignment
+        return true
+    }
+
     /** Called at rest, on a deadline or on the next display frame after proof, never as proof itself. */
     fun tick() {
         if (pressed != null) return
@@ -222,10 +246,11 @@ internal class SwitchCoordinator(
                 safely(loading) {
                     host.commit(loading.view, old?.view)
                     holdingPrevious = false
+                    sourcePose = null
                     active = loading
                     if (loading.view.engine == Engine.MAINLAND) {
                         retryAfter.remove(Engine.MAINLAND)
-                        retriedTimeout = false
+                        retriedStreet = false
                     }
                     confirmed = loading
                     measured = ready
@@ -242,7 +267,7 @@ internal class SwitchCoordinator(
             }
             return
         }
-        if (waitingForFrame) {
+        if (waitingForFrame && (sourcePose == null || cooling(Engine.MAINLAND) != null)) {
             if (now() - appliedAt >= TIMEOUT_MS) fail(requireNotNull(active), Reason.TIMEOUT)
             return
         }
@@ -255,13 +280,13 @@ internal class SwitchCoordinator(
         }
         if (next.interaction.busy) return
         if ((active != null || target == Engine.MAINLAND) && idleRemainingMs > 0L) return
-        val snapshot = measured?.takeUnless { holdingPrevious }?.let(next.snapshot::observedBy) ?: next.snapshot
+        val snapshot = (measured ?: sourcePose)?.takeUnless { holdingPrevious }?.let(next.snapshot::observedBy) ?: next.snapshot
         if (!next.access.concurrentViewsAllowed) dropActive()
         val frame = frame(MapLease(target, ++serial), next)
         handoff = snapshot
         candidate = frame
-        // Only the very first global texture has no previous renderer and may have a cold cache.
-        // Every handoff, every street attempt and every fallback still has the three-second budget.
+        // After a permission sheet or a background stop all textures are gone. Give the
+        // first global view its cold-start budget again. Handoffs start with three seconds.
         mountTimeout = if (!hasMounted && target == Engine.GLOBAL) firstGlobalMs else TIMEOUT_MS
         hasMounted = true
         started = now()
@@ -273,6 +298,7 @@ internal class SwitchCoordinator(
         if (closed || request == null || (frame != candidate && frame != active)) return
         if (frame == active && holdingPrevious) return
         if (!proof.laidOut || !proof.loaded || !proof.overlays || !proof.renderedAfterCommand || !proof.cameraMatches) return
+        if (frame == active) sourcePose = null
         val alignment = proof.alignment
         if (alignment == null) return fail(frame, Reason.ALIGNMENT)
         if (!alignment.acceptable) {
@@ -302,6 +328,9 @@ internal class SwitchCoordinator(
         reason = cause
         if (frame == candidate) {
             lastElapsedMs = now() - started
+            // Time spent waiting on the other SDK must not expire the visible view's
+            // own deadline if it was still drawing the last location layer.
+            if (waitingForFrame && sourcePose != null) appliedAt = now()
             discardCandidate()
         } else dropActive()
         if (active == null && candidate == null) tick()
@@ -309,7 +338,7 @@ internal class SwitchCoordinator(
 
     fun retry() {
         retryAfter.clear()
-        retriedTimeout = false
+        retriedStreet = false
         tick()
     }
 
@@ -319,6 +348,7 @@ internal class SwitchCoordinator(
         unplacedGlobal?.let { host.release(it.view) }
         unplacedGlobal = null
         dropActive()
+        hasMounted = false
         reason = Reason.BACKGROUND
     }
 
@@ -348,6 +378,7 @@ internal class SwitchCoordinator(
         confirmed = null
         measured = null
         measuredSnapshot = null
+        sourcePose = null
         if (discarded != null) host.release(discarded.view)
     }
 
@@ -364,6 +395,7 @@ internal class SwitchCoordinator(
     companion object {
         const val IDLE_MS = 200L
         const val TIMEOUT_MS = 3_000L
+        const val RENDER_LIMIT_MS = 6_000L
         const val COLD_GLOBAL_MS = 10_000L
         const val COOLDOWN_MS = 30_000L
     }

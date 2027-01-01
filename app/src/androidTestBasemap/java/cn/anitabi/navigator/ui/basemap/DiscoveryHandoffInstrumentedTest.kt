@@ -20,6 +20,8 @@ class DiscoveryHandoffInstrumentedTest {
     @get:Rule val rule = createComposeRule()
     private val controls = PageControls(StudyMap).apply { agree(true); switch(true) }
     private var command by mutableStateOf<DiscoveryCameraCommand?>(null)
+    private var accuracy by mutableDoubleStateOf(25.0)
+    private var location by mutableStateOf<GeoPoint?>(SampleScene.stop.coordinate)
     private var dark by mutableStateOf(false)
     private var half by mutableStateOf(false)
     private val completed = mutableListOf<Long>()
@@ -47,7 +49,8 @@ class DiscoveryHandoffInstrumentedTest {
                         onUnavailable = { error("Offline map failed") }, modifier = Modifier.fillMaxSize(),
                         onCameraCommandApplied = { sequence, _ -> completed += sequence; command = null },
                         startCamera = SampleScene.shanghai, motion = DiscoveryMotion { true },
-                        userLocation = here, userHeading = 70f, userAccuracyMeters = 25.0,
+                        userLocation = location, userHeading = 70f, userAccuracyMeters = accuracy,
+                        userLocationApproximate = accuracy > 150,
                     )
                 }
             }
@@ -63,6 +66,105 @@ class DiscoveryHandoffInstrumentedTest {
 
     private fun await(condition: () -> Boolean) {
         rule.waitUntil(timeoutMillis = 15_000) { rule.runOnUiThread(condition) }
+    }
+
+    @Test fun approximateRelocatesUseOneStreetViewEvenWhenFixesDriftOrDisappear() {
+        open()
+        val original = rule.runOnIdle { host.deck.owner to host.deck.mounted }
+        repeat(3) { attempt ->
+            val target = here.copy(longitude = here.longitude + (attempt + 1) * .00025)
+            rule.runOnIdle {
+                accuracy = listOf(900.0, 2600.0, 6100.0)[attempt]
+                location = target
+                command = DiscoveryCameraCommand.Locate(attempt + 1L, target, 13f, animate = true)
+            }
+            await { completed.size == attempt + 1 && host.status.ready && !host.status.loading }
+            rule.runOnIdle {
+                assertEquals(target, host.position.center)
+                assertEquals(SampleScene.shanghai.zoom, host.position.zoom)
+                assertSame(original.first, host.deck.owner)
+                assertEquals(original.second, host.deck.mounted)
+                assertEquals(0, unsafe)
+                assertEquals(0, manualMoves)
+                location = null
+            }
+        }
+        rule.runOnIdle {
+            assertEquals(listOf(1L, 2L, 3L), completed)
+            assertTrue(streetCommands > 0)
+            assertEquals(1, host.deck.count)
+        }
+    }
+
+    @Test fun movingFromACachedToAFreshFixReplacesTheCommandAndKeepsTheStreetView() {
+        open()
+        val previous = rule.runOnIdle {
+            command = DiscoveryCameraCommand.Locate(1L, here.copy(latitude = here.latitude + .0005), 17f, true)
+            host.deck.owner to host.deck.mounted
+        }
+        await { host.position.center != here && command != null }
+        val latest = here.copy(longitude = here.longitude - .0004)
+        rule.runOnUiThread { command = DiscoveryCameraCommand.Locate(2L, latest, 17f, true) }
+        await { completed.isNotEmpty() && host.status.ready }
+        rule.runOnIdle {
+            assertEquals(listOf(2L), completed)
+            assertEquals(latest, host.position.center)
+            assertSame(previous.first, host.deck.owner)
+            assertEquals(previous.second, host.deck.mounted)
+            assertEquals(0, unsafe)
+        }
+    }
+
+    @Test fun restoredSubdegreeRotationKeepsTheChosenBlockAndLetsDiscoveryUseStreet() {
+        command = DiscoveryCameraCommand.Restore(1L, SampleScene.shanghai.copy(bearing = 359.8f))
+        open()
+        await { completed == listOf(1L) }
+        rule.runOnIdle {
+            assertEquals(SampleScene.shanghai, host.position)
+            assertEquals(Engine.MAINLAND, host.deck.owner?.engine)
+        }
+    }
+
+    @Test fun turningOffStreetDuringLocateReleasesTheAnimationAndLetsGlobalOpen() {
+        open()
+        rule.runOnIdle {
+            command = DiscoveryCameraCommand.Locate(1L, here.copy(latitude = here.latitude + .0005), 17f, true)
+        }
+        await { host.position.center != here && command != null }
+        val issued = rule.runOnUiThread { controls.switch(false); streetCommands }
+        await { host.status.engine == Engine.GLOBAL && host.status.ready && !host.status.loading }
+        rule.runOnIdle {
+            assertTrue(completed.isEmpty())
+            assertEquals(issued, streetCommands)
+            assertEquals(1, host.deck.count)
+            command = null
+            controls.switch(true)
+        }
+        await { host.status.engine == Engine.MAINLAND && host.status.ready }
+        rule.runOnIdle {
+            assertEquals(1, host.deck.count)
+            assertTrue(completed.isEmpty())
+            assertEquals(0, unsafe)
+        }
+    }
+
+    @Test fun cancelledLocateDuringLocalMotionReturnsControlWithoutAGlobalDetour() {
+        open()
+        val original = rule.runOnIdle {
+            command = DiscoveryCameraCommand.Locate(1L, here.copy(latitude = here.latitude + .0005), 17f, true)
+            host.deck.owner to host.deck.mounted
+        }
+        await { host.position.center != here && command != null }
+        val interrupted = rule.runOnUiThread { command = null; host.position }
+        await { host.status.ready && !host.status.loading }
+        rule.runOnIdle {
+            assertTrue(completed.isEmpty())
+            assertSame(original.first, host.deck.owner)
+            assertEquals(original.second, host.deck.mounted)
+            assertEquals(0, unsafe)
+            assertTrue(host.position.zoom >= interrupted.zoom)
+            assertTrue(host.position.zoom < 17f)
+        }
     }
 
     @Test fun animatedOverseasLocateHasOneCompletionAndNoStreetCommandOnItsPath() {

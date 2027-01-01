@@ -64,7 +64,7 @@ internal class SampleDeck(
         cover.setPadding(padding.left, padding.top, padding.right, padding.bottom)
         val words = when {
             status.loading -> ""
-            status.reason in setOf(Reason.TIMEOUT, Reason.FAILED, Reason.ALIGNMENT, Reason.OFFLINE,
+            status.reason in setOf(Reason.TIMEOUT, Reason.TILES, Reason.FAILED, Reason.ALIGNMENT, Reason.OFFLINE,
                 Reason.KEY, Reason.SPECIAL) -> when (status.reason) {
                     Reason.OFFLINE -> "网络不可用，恢复连接后会重新检查。"
                     Reason.SPECIAL -> "当前范围未获准显示底图。"

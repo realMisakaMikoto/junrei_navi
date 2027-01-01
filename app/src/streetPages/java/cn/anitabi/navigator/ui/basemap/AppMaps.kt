@@ -70,9 +70,35 @@ internal fun pageControls(): PageControls? {
             listOfNotNull(status.approval, status.copyright).filter(String::isNotBlank).map {
                 it to "https://lbsyun.baidu.com/"
             }
-        SourcesDialog(MapCopy.SOURCES, links) { controls.sources = false }
+        val summary = status.mapExplanation(controls.current?.position?.bearing ?: 0f, accepted)
+        SourcesDialog(MapCopy.SOURCES, links, mapStatus = summary) { controls.sources = false }
     }
     return controls
+}
+
+/** Only in the source sheet the user opened. Never include fixes, coordinates or SDK responses. */
+private fun SampleStatus.mapExplanation(bearing: Float, consent: Boolean?): String? = when {
+    engine == Engine.MAINLAND && reason in setOf(Reason.TIMEOUT, Reason.FAILED, Reason.ALIGNMENT, Reason.TILES) ->
+        "目标地图未能就绪，继续显示百度地图。"
+    engine == Engine.MAINLAND -> "当前使用百度地图。"
+    engine != Engine.GLOBAL -> null
+    else -> when (reason) {
+        Reason.CONSENT -> if (consent == false) "百度底图已关闭。可在设置的隐私选项中开启。"
+            else "尚未同意使用百度底图。底图和定位分别授权。"
+        Reason.OFFLINE_MAP -> "优先使用已下载的离线地图。"
+        Reason.OFFLINE -> "网络不可用，恢复连接后会重新检查。"
+        Reason.AREA, Reason.SPECIAL -> "当前画面和地图边缘未完全落在可用范围内，使用全球地图。"
+        Reason.SDK -> if (bearing != 0f) "地图已旋转。轻点指南针回正后会重新检查。"
+            else "此设备暂时无法使用百度底图。"
+        Reason.TIMEOUT -> "百度地图未及时就绪，继续显示全球地图。"
+        Reason.TILES -> "百度地图暂时没有可用图块，继续显示全球地图。"
+        Reason.ALIGNMENT -> "两张地图的位置或比例未能对齐，继续显示全球地图。"
+        Reason.FAILED -> if (auth != null && auth != 0) "百度地图授权验证失败，继续显示全球地图。"
+            else "百度地图未能打开，继续显示全球地图。"
+        Reason.KEY, Reason.COST, Reason.CHANNEL -> "当前版本未启用百度底图。"
+        Reason.UNSUPPORTED -> "此操作使用全球地图。"
+        else -> "当前使用全球地图。"
+    }
 }
 
 /** Credit the visible renderer only, above the card and below system chrome. */
@@ -105,11 +131,15 @@ private fun BoxScope.PageNotice(
                 },
             )
         }
-        if (!status.loading && status.reason in setOf(Reason.FAILED, Reason.TIMEOUT, Reason.ALIGNMENT, Reason.OFFLINE)) {
+        if (!status.loading && status.reason in setOf(Reason.FAILED, Reason.TIMEOUT, Reason.TILES, Reason.ALIGNMENT, Reason.OFFLINE)) {
             val place = if (status.engine == null) Modifier.align(Alignment.Center).offset(y = 38.dp)
                 else Modifier.align(Alignment.TopEnd)
             TextButton(onClick = host::retry, modifier = place.testTag("street-map-retry")) {
-                Text(if (status.engine == null) "重新载入地图" else "重试街道图")
+                Text(when (status.engine) {
+                    null -> "重新载入地图"
+                    Engine.GLOBAL -> "重试街道图"
+                    Engine.MAINLAND -> "重试地图切换"
+                })
             }
         }
     }

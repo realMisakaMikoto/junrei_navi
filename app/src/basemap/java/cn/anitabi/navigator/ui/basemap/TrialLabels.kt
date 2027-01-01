@@ -57,7 +57,7 @@ internal fun SampleStatus.message() = when {
     reason == Reason.KEY -> "缺少独立测试应用的 Android AK。"
     reason == Reason.CHANNEL || reason == Reason.COST -> "未核实本次联网测试的服务范围和计费限制。"
     reason == Reason.ALIGNMENT -> "两图比例或位置未对齐，已中止切换。"
-    reason == Reason.TIMEOUT || reason == Reason.FAILED -> "底图未能加载，可点重试。"
+    reason == Reason.TIMEOUT || reason == Reason.TILES || reason == Reason.FAILED -> "底图未能加载，可点重试。"
     reason == Reason.SPECIAL -> "当前范围未获准显示底图。"
     engine == Engine.MAINLAND -> "正在显示百度街道图。可拖动地图、缩小或搜索其他地区。"
     loading -> "正在切换底图…"

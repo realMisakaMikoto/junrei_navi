@@ -244,8 +244,9 @@ class LiveSwitchInstrumentedTest {
                 " over16ms=${captured.count { it > 16_666_667 }}")
             if (memory.isNotEmpty()) listOf("pss", "java", "native").forEachIndexed { index, name ->
                 val values = memory.map { it[index] }
+                val windows = values.chunked(20).joinToString(",") { it.average().toLong().toString() }
                 aggregate("heap=$name KiB n=${values.size} first=${values.first()} peak=${values.max()}" +
-                    " last20=${values.takeLast(20).average().toLong()} last=${values.last()}")
+                    " last20=${values.takeLast(20).average().toLong()} last=${values.last()} windows20=$windows")
             }
             rule.runOnUiThread {
                 val missing = page.deck.drawsWithoutMap - empty

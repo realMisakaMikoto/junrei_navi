@@ -50,6 +50,7 @@ import cn.anitabi.navigator.ui.design.TripPill
 import cn.anitabi.navigator.ui.design.isLargeText
 import cn.anitabi.navigator.ui.design.rememberLast
 import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
+import cn.anitabi.navigator.ui.discovery.map.showsMapRotation
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 
 /** Room kept around a floating control for its shadow. */
@@ -176,7 +177,7 @@ private fun LocateAndLayers(ui: HomeUi, actions: HomeActions, isShown: Boolean, 
 /** Turns the map north again; there while [bearing] says that it is not. */
 @Composable
 private fun Compass(bearing: Float, isShown: Boolean, onReset: () -> Unit, modifier: Modifier, areas: MapControlAreas) {
-    val isTurned = bearing.mod(360f).let { it > 1f && it < 359f }
+    val isTurned = showsMapRotation(bearing)
     AnimatedVisibility(isShown && isTurned, modifier, enter = Motion.popIn, exit = Motion.popOut) {
         MapTool(
             "朝北", HomeCopy.COMPASS, onReset,

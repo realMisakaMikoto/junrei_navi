@@ -82,6 +82,7 @@ internal class SampleController(
     }
     private var moved = false
     private var flight = false
+    private var globalFlight = false
     private var pendingZoomOut = false
     var onMovedByUser: () -> Unit = {}
     var onTouchStart: () -> Unit = {}
@@ -168,7 +169,7 @@ internal class SampleController(
     private fun stopStreet() {
         trial?.authorize(null)
         work?.cancel()
-        if (page.active?.view?.engine == Engine.MAINLAND) page.background() else page.interrupt()
+        if (page.active?.view?.engine == Engine.MAINLAND) releasePage() else page.interrupt()
         publish()
     }
 
@@ -181,7 +182,7 @@ internal class SampleController(
         if (w <= padding.left + padding.right || h <= padding.top + padding.bottom) {
             layout = null
             work?.cancel()
-            page.background()
+            releasePage()
             publish()
             return
         }
@@ -201,7 +202,7 @@ internal class SampleController(
                 if (offlineRevision != null && version != offlineRevision) {
                     hasMaps = null
                     // The current global style was built with the previous offline library.
-                    page.background()
+                    releasePage()
                     stopStreet()
                     accessVersion++
                 }
@@ -238,6 +239,14 @@ internal class SampleController(
         }
     }
 
+    private fun releasePage() {
+        // Revocation and a layout with no usable content can cancel an animator without
+        // pausing the Activity. Do not leave its busy or source lock on the next view.
+        flight = false
+        globalFlight = false
+        page.background()
+    }
+
     fun pause() {
         foreground = false
         deck.removeCallbacks(followTick)
@@ -247,7 +256,6 @@ internal class SampleController(
         watcher = null
         hasMaps = null
         offlineRevision = null
-        flight = false
         pendingZoomOut = false
         work?.cancel()
         offlineWatch?.cancel()
@@ -255,7 +263,7 @@ internal class SampleController(
         deck.gestures?.cancel()
         touching = false
         down = null
-        page.background()
+        releasePage()
         publish()
     }
 
@@ -273,7 +281,7 @@ internal class SampleController(
 
     private fun camera() = layout?.let { BusinessCamera(position, it, revision) }
 
-    private fun move(next: DiscoveryCameraPosition, forceGlobal: Boolean = false, manual: Boolean = false) {
+    private fun move(next: DiscoveryCameraPosition, manual: Boolean = false) {
         position = next
         revision++
         // A pinch may send several moves before the worker finishes checking the last one.
@@ -281,16 +289,33 @@ internal class SampleController(
         pendingZoomOut = manual && settings?.navigating == true && page.active?.view?.engine == Engine.MAINLAND &&
             deck.visibleCamera?.let { next.zoom < it.position.zoom } == true
         if (!pendingZoomOut) onPosition(next)
-        evaluate(forceGlobal)
+        evaluate()
+    }
+
+    /** Decide whether an existing street texture can carry the whole locate animation.
+     * The callback never grants SDK access and may be cancelled by a newer UI command. */
+    fun checkLocate(destination: DiscoveryCameraPosition, result: (Boolean) -> Unit): Job = scope.launch {
+        val from = camera()
+        val source = page.active?.view
+        val visible = deck.visibleCamera
+        val local = if (foreground && from != null && visible != null && source?.engine == Engine.MAINLAND &&
+            !page.holdingPrevious && settings?.scene == Scene.DISCOVERY) {
+            // A fresh fix can supersede a cached one while its last frame is still in flight.
+            val index = simulation ?: approvedCoverage()
+            index.coversLocate(from, from.copy(position = destination), ::margins) &&
+                (from == visible || index.check(from, visible, ::margins).keep == Coverage.INSIDE)
+        } else false
+        result(local && foreground && source === page.active?.view && from == camera())
     }
 
     /** Every external camera, including each flight leg, goes through the same preflight as gestures. */
     fun place(target: DiscoveryCameraPosition, globalOnly: Boolean = false, animating: Boolean = false) {
         followUpdates.take()
         flight = animating
+        globalFlight = globalOnly
         if (touching && settings?.followLeg != null) return
         down = null
-        move(target.flatPosition(), forceGlobal = globalOnly)
+        move(target.flatPosition())
     }
 
     fun follow(target: DiscoveryCameraPosition) {
@@ -344,7 +369,7 @@ internal class SampleController(
     private fun margins(camera: BusinessCamera) = if (live) MainlandCoverage.margins(camera)
         else Margins(128f * density, 64f * density)
 
-    private fun evaluate(forceGlobal: Boolean = false) {
+    private fun evaluate() {
         val requested = camera() ?: return
         val config = settings ?: return
         if (!foreground || hasMaps == null) return
@@ -356,9 +381,9 @@ internal class SampleController(
         val sweptFrom = deck.visibleCamera.takeIf { page.active?.view?.engine == Engine.MAINLAND }
         val busy = touching || flight || config.cardMoving
         pendingQuestion = false
-        val requireGlobal = forceGlobal || flight
+        val requireGlobal = globalFlight
         work = scope.launch {
-            val index = simulation ?: if (flight) null else trial?.coverage()
+            val index = simulation ?: if (flight && requireGlobal) null else trial?.coverage()
             val camera = if (pendingZoomOut && config.navigating && !requireGlobal && sweptFrom != null && index != null) {
                 index.limitZoomOut(sweptFrom, requested, ::margins)
             } else requested
@@ -431,7 +456,9 @@ internal class SampleController(
             waiting = pending
             timeout?.cancel()
             timeout = if (pending == null) null else scope.launch {
-                delay(page.remainingMs.coerceAtLeast(1L))
+                do {
+                    delay(page.remainingMs.coerceAtLeast(1L))
+                } while (waiting == pending && page.remainingMs > 0L)
                 if (waiting == pending) {
                     page.tick()
                     publish()
@@ -448,7 +475,7 @@ internal class SampleController(
                     delay((page.retryDelayMs ?: break).coerceAtLeast(1L))
                 } while ((page.retryDelayMs ?: 0L) > 0L)
                 timeoutRetry = null
-                if (foreground && !touching && !flight && page.takeTimeoutRetry()) evaluate()
+                if (foreground && !touching && !flight && page.takeStreetRetry()) evaluate()
             }
         }
         val value = status
@@ -458,6 +485,15 @@ internal class SampleController(
         if (followUpdates.waiting && page.selectable && !page.switching) {
             deck.removeCallbacks(followTick)
             deck.postOnAnimation(followTick)
+        }
+    }
+
+    override fun awaitingRender(frame: Frame) = page.awaitingRender(frame)
+
+    override fun globalPose(frame: Frame, alignment: Alignment?) {
+        if (page.observeGlobal(frame, alignment)) {
+            deck.removeCallbacks(tick)
+            deck.postOnAnimation(tick)
         }
     }
 
@@ -483,9 +519,9 @@ internal class SampleController(
             page.active == null) showSources()
     }
 
-    override fun failed(frame: Frame) {
+    override fun failed(frame: Frame, cause: Reason) {
         if (frame != page.active && frame != page.candidate) return
-        page.fail(frame)
+        page.fail(frame, cause)
         publish()
     }
 }

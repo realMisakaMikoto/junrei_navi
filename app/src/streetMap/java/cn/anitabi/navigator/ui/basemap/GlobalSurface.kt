@@ -53,6 +53,7 @@ internal class GlobalSurface(
     private var snapshot = initial
     private var rendering: Frame? = null
     private var applied: Frame? = null
+    private var sampled: Frame? = null
     private var adjusted = initial.camera
     private var requested = initial.nativeCamera()
     private var styleVersion = 0L
@@ -77,12 +78,18 @@ internal class GlobalSurface(
     private val start = MapView.OnWillStartRenderingFrameListener { rendering = applied }
     private val finish = MapView.OnDidFinishRenderingFrameListener { complete, _, _ ->
         val frame = rendering
-        if (complete && frame != null && frame == command && frame == applied && loaded && !destroyed) {
+        if (frame != null && frame == command && frame == applied && loaded && !destroyed && (complete || sampled != frame)) {
             val pos = map?.cameraPosition
             val layout = snapshot.camera.layout
             if (pos != null && matches(pos) && view.width == layout.width && view.height == layout.height) {
-                applied = null
-                events.rendered(frame, RenderProof(true, true, true, true, true, snapshot.measure(::project)))
+                val measurement = snapshot.measure(::project)
+                if (complete) {
+                    applied = null
+                    events.rendered(frame, RenderProof(true, true, true, true, true, measurement))
+                } else if (measurement?.acceptable == true) {
+                    sampled = frame
+                    if (view.isEnabled) events.globalPose(frame, measurement) else events.awaitingRender(frame)
+                }
             }
         }
     }

@@ -5,6 +5,7 @@ import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.discovery.map.WorldPoint
+import cn.anitabi.navigator.ui.discovery.map.showsMapRotation
 import cn.anitabi.navigator.ui.discovery.map.toGeo
 import cn.anitabi.navigator.ui.discovery.map.toWorld
 import cn.anitabi.navigator.ui.discovery.map.worldPixels
@@ -22,6 +23,11 @@ private const val ROUTE_WORLD_DP = 512.0
 private const val CAMERA_WORLD_DP = 256.0
 internal const val PAGE_MIN_ZOOM = 3f
 internal const val PAGE_MAX_ZOOM = 20f
+
+/** Normalize only a restored discovery view that already looks north-up in the UI.
+ * Never reinterpret a route bearing or pass even a small rotation to the street SDK. */
+internal fun DiscoveryCameraPosition.restoredDiscoveryView() =
+    if (bearing == 0f || showsMapRotation(bearing)) this else copy(bearing = 0f)
 
 internal fun RoutePose.businessPosition(): DiscoveryCameraPosition {
     require(tilt == 0.0)
