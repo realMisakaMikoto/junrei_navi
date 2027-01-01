@@ -12,6 +12,8 @@ import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.navigation.NavigationRuntime
+import cn.anitabi.navigator.ui.map.MemoryShortage
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +22,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -161,7 +167,8 @@ internal class SampleController(
         }
         if (old?.followLeg != value.followLeg || old?.navigating != value.navigating) followUpdates.take()
         deck.simulateTimeout = value.simulateTimeout
-        if (!value.enabled || value.consent != true || value.scene == Scene.PICK_EMPTY) stopStreet()
+        if (!value.enabled || value.consent != true || value.scene == Scene.PICK_EMPTY ||
+            (!value.navigating && deck.streetPaused)) stopStreet()
         if (old?.padding != value.padding) sizeChanged() else evaluate()
     }
 
@@ -191,6 +198,8 @@ internal class SampleController(
 
     fun resume() {
         if (foreground) return
+        pausedWatch?.cancel()
+        pausedWatch = null
         foreground = true
         if (trial != null) {
             observeNetwork()
@@ -218,6 +227,26 @@ internal class SampleController(
     }
 
     private var offlineWatch: Job? = null
+    private var pausedWatch: Job? = null
+
+    /** Compose may stop collecting while the Activity is hidden. A revocation, changed
+     * offline library, stopped trip or memory pressure must still release the SDK view. */
+    private fun watchPausedStreet(trip: String, version: Int?) {
+        val memory = MemoryShortage { if (deck.streetPaused) stopStreet() }
+        pausedWatch = scope.launch {
+            deck.context.registerComponentCallbacks(memory)
+            try {
+                combine(container.baiduStreetConsent.agreed, container.offlineLibrary.revision,
+                    NavigationRuntime.state.map { it.idInHand }.distinctUntilChanged()) { allowed, offline, current ->
+                    allowed != true || offline != version || current != trip
+                }.first { invalid -> invalid }
+                if (deck.streetPaused) stopStreet()
+            } finally {
+                deck.context.unregisterComponentCallbacks(memory)
+            }
+        }
+    }
+
     private fun observeNetwork() {
         val service = connectivity ?: return
         var current = service.activeNetwork
@@ -243,11 +272,25 @@ internal class SampleController(
         // pausing the Activity. Do not leave its busy or source lock on the next view.
         flight = false
         globalFlight = false
+        pausedWatch?.cancel()
+        pausedWatch = null
         page.background()
     }
 
-    fun pause() {
+    fun pause(keepNavigation: Boolean = true) {
+        if (!foreground) return
         foreground = false
+        val trip = NavigationRuntime.state.value.idInHand
+        val version = offlineRevision
+        val paused = if (keepNavigation && live && trip != null && settings?.navigating == true &&
+            !page.holdingPrevious && hasMaps == false && container.baiduStreetConsent.agreed.value == true &&
+            version == container.offlineLibrary.revision.value) {
+            try {
+                deck.pauseNavigation()
+            } catch (_: RuntimeException) {
+                null
+            }
+        } else null
         deck.removeCallbacks(followTick)
         followUpdates.take()
         trial?.authorize(null)
@@ -262,12 +305,18 @@ internal class SampleController(
         deck.gestures?.cancel()
         touching = false
         down = null
-        releasePage()
+        if (paused != null && trip != null) {
+            flight = false
+            globalFlight = false
+            page.background(paused)
+            watchPausedStreet(trip, version)
+        } else releasePage()
         publish()
     }
 
     fun close() {
-        pause()
+        pause(keepNavigation = false)
+        pausedWatch?.cancel()
         page.close()
         deck.removeOnLayoutChangeListener(resize)
         deck.gestures = null
@@ -478,6 +527,7 @@ internal class SampleController(
             }
         }
         val value = status
+        if (value.ready && foreground) deck.restoreInput()
         deck.coverMessage(value, layout)
         deck.invalidate()
         onStatus(value)

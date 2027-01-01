@@ -368,13 +368,23 @@ internal class SwitchCoordinator(
         tick()
     }
 
-    fun background() {
+    /** A navigation page can pause its committed TextureMapView. Keep no input, frame
+     * proof or entry grant. The next submit must authorize the view and apply a new command. */
+    fun background(pausedStreet: MapLease? = null) {
         if (closed) return
+        val retained = pausedStreet?.engine == Engine.MAINLAND && pausedStreet === active?.view && !holdingPrevious
         interrupt()
         unplacedGlobal?.let { host.release(it.view) }
         unplacedGlobal = null
-        dropActive()
-        hasPresented = false
+        if (retained) {
+            // A paused view cannot be the fallback behind a different provider.
+            lastAccess = null
+            measured = null
+            measuredSnapshot = null
+        } else {
+            dropActive()
+            hasPresented = false
+        }
         reason = Reason.BACKGROUND
     }
 

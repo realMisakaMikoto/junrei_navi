@@ -64,6 +64,67 @@ class SwitchCoordinatorTest {
     private fun overview() { page.submit(next(10f, area = Coverage.MIXED)); finish() }
     private fun street() { page.submit(next()); advance(200); finish() }
 
+    @Test fun pausingNavigationDropsInputUntilANewAuthorizedFrameResumesTheSameLease() {
+        val request = next().let { it.copy(snapshot = it.snapshot.copy(scene = Scene.WALK_FOLLOW, navigating = true)) }
+        page.submit(request)
+        advance(200)
+        finish()
+        val old = requireNotNull(page.active)
+        val count = host.commands.size
+        page.background(old.view)
+        page.rendered(old, ok)
+        advance(10_000)
+        assertFalse(page.selectable)
+        assertFalse(page.accepts(old))
+        assertEquals(count, host.commands.size)
+        host.applied = {}
+        page.submit(request)
+        val resumed = requireNotNull(page.active)
+        assertSame(old.view, resumed.view)
+        assertNotEquals(old.command, resumed.command)
+        page.rendered(old, ok)
+        assertFalse(page.selectable)
+        page.rendered(resumed, ok)
+        assertTrue(page.accepts(resumed))
+        assertEquals(1, host.mounts.size)
+        assertEquals(count + 1, host.commands.size)
+        page.background(resumed.view)
+        page.close()
+        page.close()
+        assertEquals(setOf(old.view), host.releases)
+        assertTrue(host.live.isEmpty())
+    }
+
+    @Test fun aPausedMapCannotReceiveACommandAfterRevocationOrAnOverseasJump() {
+        val request = next().let { it.copy(snapshot = it.snapshot.copy(scene = Scene.WALK_FOLLOW, navigating = true)) }
+        page.submit(request)
+        advance(200)
+        finish()
+        val old = requireNotNull(page.active)
+        page.background(old.view)
+        val count = host.commands.size
+        val foreign = next(area = Coverage.EXCLUDED, centre = GeoPoint(35.68, 139.69))
+        page.submit(foreign.copy(coverage = foreign.coverage.copy(permittedPrevious = old.version)))
+        assertTrue(old.view in host.releases)
+        assertFalse(page.holdingPrevious)
+        assertTrue(host.commands.drop(count).none { it.first == Engine.MAINLAND })
+        finish()
+        val global = requireNotNull(page.active)
+        page.background(global.view)
+        assertTrue(global.view in host.releases)
+        val second = next().let { it.copy(snapshot = it.snapshot.copy(scene = Scene.WALK_FOLLOW, navigating = true)) }
+        page.submit(second)
+        advance(200)
+        finish()
+        val street = requireNotNull(page.active)
+        page.background(street.view)
+        page.submit(second.copy(access = grants.copy(consent = false)))
+        assertTrue(street.view in host.releases)
+        assertEquals(2, host.commands.count { it.first == Engine.MAINLAND })
+        page.rendered(street, ok)
+        assertFalse(page.accepts(street))
+    }
+
     @Test fun aJumpAcrossExcludedWaterNeverMovesTheOldMapAndReopensAtTheEligibleEndpoint() {
         street()
         val old = requireNotNull(page.active)

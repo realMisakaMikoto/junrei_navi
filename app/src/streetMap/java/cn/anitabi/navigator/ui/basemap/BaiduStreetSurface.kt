@@ -114,6 +114,8 @@ internal class BaiduStreetSurface(
     private var loaded = false
     private var installed = false
     private var destroyed = false
+    @Volatile var paused = false
+        private set
     @Volatile private var validData: Boolean? = null
     // Moving the camera does not replace the texture underneath the route. Keep
     // its last successful proof until invalid data, a failed alignment or disposal.
@@ -121,7 +123,7 @@ internal class BaiduStreetSurface(
 
     /** Only for drawing on the committed view. Never authorizes input, a query or a handoff. */
     fun hasVisibleTiles(lease: MapLease): Boolean =
-        !destroyed && validData != false && current?.view === lease && lastAligned?.view === lease
+        !destroyed && !paused && validData != false && current?.view === lease && lastAligned?.view === lease
 
     fun hasTilesFor(lease: MapLease): Boolean = hasVisibleTiles(lease) && lastAligned == current
     private var firstTile = false
@@ -133,7 +135,20 @@ internal class BaiduStreetSurface(
     override val copyright: String? get() = if (loaded && !destroyed) map.mapCopyrightInfo else null
     override val approval: String? get() = if (loaded && !destroyed) map.mapApprovalNumber else null
 
-    fun stillPermitted() = !destroyed && trial.permits(snapshot, zoom, anchor)
+    fun stillPermitted() = !destroyed && !paused && trial.permits(snapshot, zoom, anchor)
+
+    /** Hold the existing native layers, never a captured image. Invalidate commands first
+     * so a pending layout, projection read or SDK draw cannot certify the resumed view. */
+    fun pauseNavigation(lease: MapLease): Boolean {
+        if (!snapshot.navigating || !hasVisibleTiles(lease) || routeLines == null) return false
+        cancelRead()
+        current = null
+        issued = null
+        rendered = null
+        paused = true
+        view.onPause()
+        return true
+    }
 
     init {
         map.uiSettings.setAllGesturesEnabled(false)
@@ -156,7 +171,7 @@ internal class BaiduStreetSurface(
         map.setOnMapRenderCallbadk {
             val frame = issued
             view.post {
-                if (!destroyed) {
+                if (!destroyed && !paused) {
                     if (!renderFinished) stats.renderMs = age()
                     renderFinished = true
                     stats.rendered++
@@ -183,7 +198,7 @@ internal class BaiduStreetSurface(
             }
         })
         map.setOnMapTileLoadedCallback {
-            if (!destroyed) {
+            if (!destroyed && !paused) {
                 stats.tile++
                 if (!firstTile) stats.tileMs = age()
                 firstTile = true
@@ -191,7 +206,7 @@ internal class BaiduStreetSurface(
             }
         }
         map.setOnMapRenderValidDataListener { valid, code, _ ->
-            if (!destroyed) {
+            if (!destroyed && !paused) {
                 validData = valid
                 if (valid) stats.valid++ else {
                     stats.invalid++
@@ -248,6 +263,11 @@ internal class BaiduStreetSurface(
         val frame = current ?: return
         view.doOnLayout {
             if (destroyed || frame != current || !installed) return@doOnLayout
+            if (paused) {
+                if (!trial.permits(snapshot, zoom, anchor)) return@doOnLayout
+                paused = false
+                view.onResume()
+            }
             if (paddingVersion != snapshot.camera.layout.version) {
                 val p = snapshot.camera.layout.padding
                 map.setViewPadding(p.left, p.top, p.right, p.bottom)
@@ -323,7 +343,8 @@ internal class BaiduStreetSurface(
     }
 
     override fun project(point: GeoPoint): ScreenPoint? =
-        map.projection?.toScreenLocation(display(point).value)?.let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
+        if (paused || destroyed) null else map.projection?.toScreenLocation(display(point).value)
+            ?.let { ScreenPoint(it.x.toFloat(), it.y.toFloat()) }
 
     override fun destroy() {
         if (destroyed) return
@@ -343,7 +364,7 @@ internal class BaiduStreetSurface(
         controls.clear()
         removeSample?.invoke()
         removeSample = null
-        view.onPause()
+        if (!paused) view.onPause()
         view.onDestroy()
         stats.released++
     }

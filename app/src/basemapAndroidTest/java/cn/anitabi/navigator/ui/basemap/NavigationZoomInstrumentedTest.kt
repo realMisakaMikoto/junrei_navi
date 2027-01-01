@@ -1,8 +1,13 @@
 package cn.anitabi.navigator.ui.basemap
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityService
 import android.content.pm.PackageManager
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,13 +16,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.navigation.RouteLine
+import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.TestTags
@@ -44,7 +50,7 @@ import org.junit.Test
 
 /** Same authored trip in both isolated packages. No search, GPS or navigation service. */
 class NavigationZoomInstrumentedTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var controls: PageControls
     private lateinit var state: MutableState<NavigationRuntimeState>
@@ -329,6 +335,129 @@ class NavigationZoomInstrumentedTest {
         }
         assertTrue("Must include intermediate frames", moving > 0)
         assertEquals("Route disappeared during a pan or appeared without native tiles", 0, missing)
+    }
+
+    // Exercise the same active trip guard as the installed app. No navigation service,
+    // location permission, voice or route search is started by these in-memory states.
+    private fun withNavigation(action: (SampleController) -> Unit) {
+        open(coastal = true, pan = true, appearance = AppAppearance.DARK)
+        val host = ready(Engine.MAINLAND) { it > 15f }
+        val prior = NavigationRuntime.state.value
+        check(!prior.isInHand)
+        try {
+            NavigationRuntime.set(state.value)
+            action(host)
+        } finally {
+            NavigationRuntime.set(prior)
+        }
+    }
+
+    @Test fun endingTheTripWhileStoppedReleasesTheSuspendedMap() = withNavigation { host ->
+        val scenario = rule.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        rule.runOnUiThread {
+            assertEquals(isLiveMap, host.deck.streetPaused)
+            NavigationRuntime.update { it.copy(isRunning = false) }
+            state.value = state.value.copy(isRunning = false)
+        }
+        rule.waitUntil(timeoutMillis = 3_000) { rule.runOnUiThread { host.deck.count == 0 } }
+        rule.runOnUiThread {
+            assertFalse(host.deck.streetPaused)
+            assertEquals(host.deck.mounted, host.deck.released)
+            assertFalse(host.onVerifiedStreet)
+            controls.switch(false)
+        }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        ready(Engine.GLOBAL) { it > 15f }
+    }
+
+    @Test fun backgroundAndReturnReusesTheVerifiedNavigationMapUntilTheStreetGrantEnds() = withNavigation { host ->
+        val first = rule.runOnIdle { host.deck.owner }
+        val lines = rule.runOnIdle { host.deck.displayedRouteLines }
+        val gaps = rule.runOnIdle { host.deck.drawsWithoutMap }
+        val scenario = rule.activityRule.scenario
+        var retained = 0
+        val home = InstrumentationRegistry.getArguments().getString("returnViaHome") == "emulator"
+        if (home) check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+        repeat(3) { round ->
+            if (home) {
+                val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+                rule.waitUntil(timeoutMillis = 5_000) { scenario.state == Lifecycle.State.CREATED }
+                SystemClock.sleep(1_000)
+            } else scenario.moveToState(Lifecycle.State.CREATED)
+            rule.runOnUiThread {
+                assertFalse(host.onVerifiedStreet)
+                assertEquals(isLiveMap, host.deck.streetPaused)
+                if (isLiveMap) assertFalse(host.deck.isEnabled)
+                assertFalse(host.status.ready)
+                val previous = host.deck.nativeFrames.issued
+                val old = host.position
+                host.follow(old.copy(center = old.center.copy(latitude = old.center.latitude + .00001)))
+                assertEquals(previous, host.deck.nativeFrames.issued)
+            }
+            val start = SystemClock.elapsedRealtime()
+            if (home) {
+                // ActivityScenario can close its own transparent activity, but Home
+                // actually moves the task away. Bring that same task to the front.
+                val command = "am start -W --activity-single-top -n cn.anitabi.navigator.baidutest/androidx.activity.ComponentActivity"
+                val response = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+                ParcelFileDescriptor.AutoCloseInputStream(response).bufferedReader().use { reader ->
+                    check(reader.readText().contains("Status: ok"))
+                }
+                rule.waitUntil(timeoutMillis = 5_000) { scenario.state == Lifecycle.State.RESUMED }
+            } else scenario.moveToState(Lifecycle.State.RESUMED)
+            val shown = SystemClock.elapsedRealtime()
+            val probe = if (!isLiveMap) null else rule.runOnUiThread {
+                RouteStripProbe(window, host.deck, lineColor).apply { start() }
+            }
+            try {
+                if (probe != null) rule.waitUntil(timeoutMillis = 15_000) { rule.runOnUiThread { probe.hits > 0 } }
+                val visible = SystemClock.elapsedRealtime()
+                assertSame(host, ready(Engine.MAINLAND) { it > 15f })
+                rule.runOnIdle {
+                    val ownerKept = host.deck.owner === first && lines === host.deck.displayedRouteLines
+                    if (ownerKept) retained++
+                    assertEquals(GuidanceView.FOLLOW, map.view)
+                    assertEquals(0, state.value.progress?.legIndex)
+                    assertTrue(host.deck.isEnabled)
+                    val stats = "NAV_ZOOM resume=$round home=$home kept=$ownerKept mounts=${host.deck.mounted}" +
+                        " releases=${host.deck.released} gaps=${host.deck.drawsWithoutMap - gaps}" +
+                        " openMs=${shown - start} lineMs=${visible - shown} misses=${probe?.misses} errors=${probe?.errors}"
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+                        putString("stream", "\n$stats\n")
+                    })
+                    if (probe != null) {
+                        assertEquals(0, probe.errors)
+                        assertTrue("Route waited for a new map", visible - shown < 1_000)
+                    }
+                }
+            } finally {
+                rule.runOnUiThread { probe?.stop() }
+                if (probe != null) rule.waitUntil(timeoutMillis = 2_000) { rule.runOnUiThread { !probe.pending } }
+            }
+        }
+        if (isLiveMap) {
+            assertEquals(3, retained)
+            rule.runOnIdle {
+                assertEquals(1, host.deck.mounted)
+                assertEquals(0, host.deck.released)
+                assertEquals(gaps, host.deck.drawsWithoutMap)
+                assertEquals(1, lines?.creations)
+            }
+        } else assertEquals(0, retained)
+        // Revoke the page's local grant while paused. Do not edit device consent.
+        scenario.moveToState(Lifecycle.State.CREATED)
+        rule.runOnUiThread {
+            controls.agree(false)
+            assertEquals(0, host.deck.count)
+        }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        ready(Engine.GLOBAL) { it > 15f }
+        rule.runOnIdle {
+            assertNotSame(first, host.deck.owner)
+            assertNull(host.deck.displayedRouteLines)
+        }
     }
 
     @Test fun followTurnsTheBaiduGroundAndNorthUpSwitchesBackWithoutReload() {
