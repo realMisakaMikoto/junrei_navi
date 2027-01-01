@@ -374,10 +374,12 @@ class LivePagesInstrumentedTest {
         val inland = requireNotNull(SampleScene.find("成都"))
         rule.runOnIdle { host.place(inland) }
         ready(Engine.MAINLAND)
-        val gaps = rule.runOnIdle { host.deck.drawsWithoutMap }
 
+        val surfaceSize = rule.runOnIdle { host.deck.width to host.deck.height }
+        val gaps = rule.runOnIdle { host.deck.drawsWithoutMap }
         fun choose(name: String, engine: Engine) {
             rule.runOnIdle { book.discovery.openSearch() }
+            rule.waitForIdle()
             rule.waitUntil(timeoutMillis = 10_000) {
                 rule.runOnUiThread {
                     discovery.panel.current == DiscoveryPanel.Search && host.status.ready && !host.status.loading
@@ -385,6 +387,8 @@ class LivePagesInstrumentedTest {
             }
             ready(Engine.MAINLAND)
             val issued = rule.runOnIdle {
+                assertEquals(surfaceSize, host.deck.width to host.deck.height)
+                assertEquals("Opening search must keep the map behind the tabs", gaps, host.deck.drawsWithoutMap)
                 val before = host.deck.nativeFrames.issued
                 val points = requireNotNull(discovery.data.snapshot).points
                 val ids = if (name == "上海") StudyData.shanghai.mapTo(mutableSetOf()) { it.id }
@@ -401,6 +405,7 @@ class LivePagesInstrumentedTest {
             ready(engine)
             rule.runOnIdle {
                 assertSame(page, host)
+                assertEquals(surfaceSize, host.deck.width to host.deck.height)
                 assertEquals("Search must not uncover the map placeholder", gaps, host.deck.drawsWithoutMap)
                 if (engine == Engine.GLOBAL) {
                     assertTrue(host.position.center.longitude in 138.0..139.0)

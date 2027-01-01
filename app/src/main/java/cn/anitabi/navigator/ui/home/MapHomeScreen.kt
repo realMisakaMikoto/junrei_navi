@@ -158,17 +158,24 @@ fun MapHomeScreen(
             }
             ToastHost(message, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = top), inset = Space.s)
         } else {
+            val tabHeight = if (tabs) bottom else 0.dp
             SheetScaffold(
                 detent = d.panel.presentation.detent,
                 onDetentChange = {
                     if (overview && it == PanelDetent.COLLAPSED) discovering = false else actions.onDetent(it)
                 },
-                modifier = if (tabs) Modifier.padding(bottom = bottom) else Modifier,
+                modifier = Modifier.padding(bottom = tabHeight),
                 mediumRatio = SheetRatios.of(panel.layerKind()),
                 wide = wide,
                 layerKey = panel.key,
                 layerDepth = d.panel.stack.size,
-                background = { insets -> map(insets) },
+                background = { insets ->
+                    // The card stops above the tabs. Keep the map at the full window height
+                    // even when opening search hides the tabs as the keyboard comes up.
+                    Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).height(height)) {
+                        map(insets.aboveTabs(tabHeight))
+                    }
+                },
                 header = slots.header,
                 body = slots.body,
                 footer = slots.footer,
@@ -179,7 +186,7 @@ fun MapHomeScreen(
                     val rows = if (panel is DiscoveryPanel.Point) 5 else 3
                     maxOf(slots.leastBody, line * rows + Space.l)
                 } else slots.leastBody,
-                overlay = { insets -> HomeOverlay(ui, actions, insets, wide, if (tabs) height - bottom else height, bearing, controls) },
+                overlay = { insets -> HomeOverlay(ui, actions, insets, wide, height - tabHeight, bearing, controls) },
                 message = { insets ->
                     val free = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = insets.start, end = insets.end)
                     ToastHost(message, free, inset = Space.s)
