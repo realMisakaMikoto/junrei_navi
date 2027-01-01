@@ -8,7 +8,7 @@
   "hero.source": "在 GitHub 上看源码",
   "hero.note": "免费无广告 · Android 8.0 及以上",
   "hero.journal": "看看手帳",
-  "hero.version": "v0.6.17",
+  "hero.version": "v0.6.18",
   "hero.plan": "学会按天安排",
   "pick.caption": "示例行程有两天。先把 3 个地点加到 4 月 3 日，剩下 2 个留在草稿里。",
   "plan.move": "几站一起换日期？点「多选」，勾选待访地点，再点「批量改期」。选好新日期并确认，地点会按原顺序排到那一天的末尾。",
@@ -27,7 +27,7 @@
   "film.credits": "动画参考图取自应用内的 Anitabi 资料，版权归原权利人所有。路线规划使用 Google Maps。楼梯实景与地图来源如下。",
   "link.film": "https://afunnypersonlol0.site/junrei_navi/films/junrei-54-e68401a340c9.mp4",
 
-  "release.file": "anitabi-v0.6.17.apk",
+  "release.file": "anitabi-v0.6.18.apk",
   "release.notes": "发布说明",
 
   "viewer.close": "关闭大图",
@@ -37,7 +37,7 @@
   "gallery.note": "巡礼手帳 v0.6.9 正式版 · 上方三张截图和两幅地图来自真机。第 2 至 5 站用模拟器演示。点截图可看大图。",
 
   "find.title": "在地图上，\n找一帧熟悉的画面",
-  "find.text": "搜作品、城市或地点，也可以直接拖动地图。搜索栏下方会列出这一带的作品和地点数。点「发现」，左右滑动就能翻看取景图。",
+  "find.text": "搜作品、城市或地点，也可以直接拖动地图。浏览中国大陆也使用全球底图。搜索栏下方会列出这一带的作品和地点数。点「发现」，左右滑动就能翻看取景图。",
   "find.tabs": "点一个地点，地图下方会弹出卡片。有参考图时，点图可以放大，对照集数和时间找镜头。底栏可以切换地图、收藏、行程和手帳。",
   "find.caption": "新宿一带的作品与取景地",
 
@@ -51,7 +51,7 @@
 
   "go.title": "下一站，\n跟着提示走",
   "go.plan": "点「规划路线」或「规划当天路线」，查看路程和停留时间。坐电车时，时间线会按线路区分颜色，有资料的车次还会显示站台、进出站口和沿途时刻。",
-  "go.text": "步行、骑行、驾车或乘公交都能一路导航。转弯、换乘、下车时会提醒你。点地图编号，先看地点卡片，再点图放大。",
+  "go.text": "步行、骑行、驾车或乘公交都能一路导航。转弯、换乘、下车时会提醒你。百度路段在地图上标出站点，不画路线，沿途仍有文字指引和进度提示。点地图编号，先看地点卡片，再点图放大。",
   "go.more": "路上临时想换个顺序？在导航中打开行程调整，拖动剩余地点，先预览再确认。正在乘车前往的目的地和固定返程站会留在原位。",
 
   "journal.title": "回程的电车上，\n顺手记一笔",
@@ -63,14 +63,14 @@
 
   "facts.title": "出发前想知道的",
   "facts.cost.name": "要花钱吗",
-  "facts.cost.text": "不用，也不用注册或申请 Key。中国大陆的路线由手机上的百度地图 SDK 查询，境外官方路线额度由所有人共用。",
+  "facts.cost.text": "不用，也不用注册或申请 Key。中国大陆的路线由手机直接向百度查询，境外官方路线额度由所有人共用。",
   "facts.route.name": "路线没查出来怎么办",
   "facts.route.text": "选好的地点和进度都还在。可以重试，也可以用手机上的其他地图按行程逐段导航。常用的可以设为「默认地图」，也能选「每次询问」。",
   "facts.offline.name": "没网能用吗",
   "facts.offline.text": "出发前打开「离线地图与资料」，下载当天的地图和参考图。断网后能查看已下载的街区、地点和行程，查询新路线、实时公交仍需联网。",
   "facts.privacy.name": "会收集什么",
   "facts.privacy.text": "无需注册。手记、实拍和行程保存在本机。算路时会将相关坐标发给路线服务，加载地图和图片时会请求对应区域的资料。",
-  "facts.privacy.baidu": "百度底图、路线检索和网络定位分别授权，随时可以在设置里单独关闭。",
+  "facts.privacy.baidu": "百度路线检索和百度网络定位分别征得同意，随时可以在「设置 → 隐私」里单独关闭。",
   "facts.privacy.link": "完整的隐私说明",
   "facts.privacy.search": "用 Google 地图或百度地图查地点时，会把搜索词和你选填的城市发给选定的地图服务。",
   "facts.places.name": "可以进场和拍照吗？",
@@ -94,11 +94,11 @@
   "footer.source": "GitHub 源码",
   "footer.home": "作者的主页",
 
-  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.17.apk",
+  "link.download": "https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.18.apk",
   "link.release": "https://github.com/realMisakaMikoto/junrei_navi/releases/latest",
   "link.source": "https://github.com/realMisakaMikoto/junrei_navi",
-  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.17/PRIVACY.md",
-  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.17/docs/PLACE_GUIDE.md",
-  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.17/docs/SELF_HOST.md",
+  "link.privacy": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.18/PRIVACY.md",
+  "link.places": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.18/docs/PLACE_GUIDE.md",
+  "link.selfhost": "https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.18/docs/SELF_HOST.md",
   "link.home": "https://afunnypersonlol0.site/"
 }

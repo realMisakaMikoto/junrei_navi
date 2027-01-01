@@ -2,11 +2,9 @@
 
 在地图上找动画取景地，把几部作品串成一趟行程。跟着导航走到现场，把动画截图叠在取景框里，拍下同一个角度的风景。
 
-**[下载 APK（v0.6.17）](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.17.apk)** · [GitHub 下载](https://github.com/realMisakaMikoto/junrei_navi/releases) · [巡礼短片](https://afunnypersonlol0.site/junrei_navi/#film)
+**[下载 APK（v0.6.18）](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.18.apk)** · [GitHub 下载](https://github.com/realMisakaMikoto/junrei_navi/releases) · [巡礼短片](https://afunnypersonlol0.site/junrei_navi/#film)
 
 免费无广告，无需注册。需要 Android 8.0 及以上版本和 OpenGL ES 3.0。
-
-> [v0.6.18（待发布）](docs/RELEASE_NOTES_v0.6.18.md) 将移除百度底图，保留国内算路、定位和地点搜索。
 
 ## 📸 界面一览
 
@@ -28,6 +26,7 @@
 ## 🎒 出发前
 
 - **只有半天时间？** 试试「智能推荐」。选好出发地、作品和可用时间，还能指定最晚几点回到车站。
+- **国内路线怎么看？** 中国大陆也沿用全球地图。百度路段在图上标出各站，不画连线。转向、换乘和进度提示照常提供。
 - **路上没信号？** 提前在「手帳 → 离线地图与资料」下载街区地图和参考图。规划新路线、查询实时公交仍需联网。
 - **准备更新或换手机？** 行程、照片和手记保存在本机。建议先到「手帳 → 私人分享与备份」保存完整备份。更新时直接安装新版 APK，请勿先卸载。
 
