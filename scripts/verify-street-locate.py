@@ -80,6 +80,13 @@ def activity(dump, package):
     return active[0]
 
 
+def resumed_package(dump):
+    # Android 17 can include the stopped Activity below the launcher in "activity top".
+    match = re.search(r"(?m)^\s*topResumedActivity=ActivityRecord\{[^\n]*?\bu\d+\s+([^/\s]+)/", dump)
+    require(match, "Could not identify the resumed app")
+    return match[1]
+
+
 def home_returns(call, package, label):
     """Only view readiness is timed. The separate live suite measures presented route pixels."""
     def check_page():
@@ -97,7 +104,8 @@ def home_returns(call, package, label):
     for _ in range(3):
         call("shell", "input", "keyevent", "KEYCODE_HOME")
         time.sleep(1)
-        require(not re.search(r"(?m)^\s*ACTIVITY " + re.escape(package) + "/", top()), "Home did not leave app")
+        resumed = resumed_package(call("shell", "dumpsys", "activity", "activities"))
+        require(resumed != package, "Home did not leave app")
         start = time.monotonic()
         call("shell", "am", "start", "--activity-single-top", "-a", "android.intent.action.MAIN",
              "-c", "android.intent.category.LAUNCHER", "-n", package + "/" + PACKAGE + ".MainActivity")

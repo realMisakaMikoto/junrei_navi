@@ -31,6 +31,8 @@ internal class RouteStripProbe(
         private set
     var errors = 0
         private set
+    var noSurface = 0
+        private set
     var firstLineAt = 0L
         private set
     var firstEnabledAt = 0L
@@ -57,6 +59,7 @@ internal class RouteStripProbe(
         hits = 0
         misses = 0
         errors = 0
+        noSurface = 0
         firstLineAt = 0L
         firstEnabledAt = 0L
         solidStrips = 0
@@ -77,13 +80,17 @@ internal class RouteStripProbe(
         Choreographer.getInstance().postFrameCallback(this)
         if (firstEnabledAt == 0L && view.isEnabled && view.isShown) firstEnabledAt = SystemClock.elapsedRealtime()
         if (pending || !view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return
+        if (!view.isShown || view.windowVisibility != View.VISIBLE) {
+            noSurface++
+            return
+        }
         val origin = IntArray(2).also(view::getLocationInWindow)
         val y = origin[1] + (view.height * .30f).toInt()
         val strip = Rect(origin[0] + view.width / 8, y, origin[0] + view.width * 7 / 8, y + 8)
         val bitmap = Bitmap.createBitmap(strip.width(), strip.height(), Bitmap.Config.ARGB_8888)
         pending = true
         val during = checking
-        PixelCopy.request(window, strip, bitmap, { status ->
+        val reader = PixelCopy.OnPixelCopyFinishedListener { status ->
             try {
                 if (during == checking) {
                     if (status != PixelCopy.SUCCESS) errors++
@@ -100,7 +107,17 @@ internal class RouteStripProbe(
                 bitmap.recycle()
                 pending = false
             }
-        }, handler)
+        }
+        try {
+            PixelCopy.request(window, strip, bitmap, reader, handler)
+        } catch (invalid: IllegalArgumentException) {
+            bitmap.recycle()
+            pending = false
+            // An Activity can be RESUMED before there is a window surface to copy.
+            // Keep timing from resume. Losing an established surface still fails.
+            if (checking || hits > 0 || misses > 0) throw invalid
+            noSurface++
+        }
     }
 
     private fun containsLine(image: Bitmap): Boolean {

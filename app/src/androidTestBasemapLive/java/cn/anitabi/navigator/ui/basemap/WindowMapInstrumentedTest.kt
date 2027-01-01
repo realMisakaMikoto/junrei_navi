@@ -27,6 +27,7 @@ import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
 import cn.anitabi.navigator.ui.map.routeColors
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import java.lang.ref.WeakReference
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -199,6 +200,9 @@ class WindowMapInstrumentedTest {
         val scenario = rule.activityRule.scenario
         val texture = rule.runOnIdle { preview.deck.streetView }
         val moved = drag()
+        val writes = rule.runOnIdle { preview.deck.nativeFrames.issued }
+        repeat(5) { rule.runOnIdle { preview.place(preview.position) } }
+        rule.runOnIdle { assertEquals(writes, preview.deck.nativeFrames.issued) }
         val gaps = rule.runOnIdle { preview.deck.drawsWithoutMap }
         repeat(3) { index ->
             scenario.moveToState(Lifecycle.State.CREATED)
@@ -226,7 +230,9 @@ class WindowMapInstrumentedTest {
                     assertEquals(gaps, preview.deck.drawsWithoutMap)
                     assertEquals(1, preview.deck.displayedRouteLines?.creations)
                     report("preview=$index firstLineMs=$drawn enabledMs=$interactive hits=${probe.hits}" +
-                        " missing=${probe.misses} solid=${probe.solidStrips} black=${probe.blackStrips} gaps=0")
+                        " missing=${probe.misses} solid=${probe.solidStrips} black=${probe.blackStrips} gaps=0" +
+                        " noSurface=${probe.noSurface} samePose=${preview.deck.nativeFrames.resumedInPlace}" +
+                        " writes=${preview.deck.nativeFrames.issued - writes}")
                     assertEquals(0, probe.errors)
                     assertEquals(0, probe.blackStrips)
                 }
@@ -260,7 +266,18 @@ class WindowMapInstrumentedTest {
             assertSame(texture, first.deck.streetView)
             assertEquals(preview, first.position)
         }
-        val count = if (InstrumentationRegistry.getArguments().getString("windowCycles") == "30") 30 else 3
+        val count = when (InstrumentationRegistry.getArguments().getString("windowCycles")) {
+            "90" -> 90
+            "30" -> 30
+            else -> 3
+        }
+        val oldPages = mutableListOf<WeakReference<SampleController>>()
+        fun memory(stage: String) {
+            val vm = Runtime.getRuntime()
+            report("$stage nativeKiB=${Debug.getNativeHeapAllocatedSize() / 1024} pssKiB=${Debug.getPss()}" +
+                " javaKiB=${(vm.totalMemory() - vm.freeMemory()) / 1024}" +
+                " oldPages=${oldPages.count { it.get() != null }}/${oldPages.size}")
+        }
         repeat(count) { i ->
             val plain = switch(if (i % 2 == 0) Screen.PLAN else Screen.SAVED)
             rule.runOnIdle {
@@ -269,17 +286,25 @@ class WindowMapInstrumentedTest {
                 assertNotEquals(preview.center, plain.position.center)
             }
             val back = switch(Screen.PREVIEW)
+            oldPages += WeakReference(plain)
             rule.runOnIdle {
                 assertSame(texture, back.deck.streetView)
                 assertEquals(preview, back.position)
                 assertEquals(1, back.deck.displayedRouteLines?.count)
             }
-            if (i == 0 || (i + 1) % 5 == 0 || i == count - 1) {
-                report("cycles=${i + 1} nativeKiB=${Debug.getNativeHeapAllocatedSize() / 1024} pssKiB=${Debug.getPss()}")
+            if (i == 0 || (i + 1) % 5 == 0 || i == count - 1) memory("cycles=${i + 1}")
+            if ((i + 1) % 15 == 0) {
+                // Test process only. Compare transient allocations with the live set
+                // and verify old page references can disappear while the map stays.
+                Runtime.getRuntime().gc()
+                System.runFinalization()
+                rule.waitForIdle()
+                memory("afterGc=${i + 1}")
             }
         }
         park()
         rule.runOnIdle { window.trim(); assertNull(window.parked); assertEquals(0, window.childCount) }
+        if (count >= 30) memory("released=true")
     }
 
     @Test fun crossCityAndGlobalTargetsNeverKeepAnotherPagesLine() {

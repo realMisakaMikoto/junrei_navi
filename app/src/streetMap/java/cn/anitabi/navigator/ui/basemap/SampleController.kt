@@ -323,7 +323,7 @@ internal class SampleController(
         foreground = false
         val navigating = settings?.navigating == true
         val trip = NavigationRuntime.state.value.idInHand.takeIf { navigating }
-        val version = offlineRevision
+        val version = offlineRevision ?: pausedRevision.takeIf { deck.streetPaused }
         val paused = if (keepStreet && live && (!navigating || trip != null) &&
             !page.holdingPrevious && (hasMaps == false || deck.streetPaused) &&
             container.baiduStreetConsent.agreed.value == true &&
@@ -430,7 +430,16 @@ internal class SampleController(
 
     /** Every external camera, including each flight leg, goes through the same preflight as gestures. */
     fun place(target: DiscoveryCameraPosition, globalOnly: Boolean = false, animating: Boolean = false) {
+        if (closed) return
         followUpdates.take()
+        // Some card and restore effects repeat a target already proven in this layout.
+        // Complete the caller's idle callback without asking the SDK to reload it.
+        if (!animating && !globalOnly && !flight && !globalFlight && !touching &&
+            target == position && !page.switching && onVerifiedStreet && deck.streetCamera == camera()) {
+            onPosition(position)
+            publish()
+            return
+        }
         flight = animating
         globalFlight = globalOnly
         if (touching && settings?.followLeg != null) return

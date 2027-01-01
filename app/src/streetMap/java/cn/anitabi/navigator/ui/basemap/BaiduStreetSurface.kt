@@ -5,6 +5,7 @@ import android.graphics.Point
 import androidx.core.view.doOnLayout
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.security.ApiKey
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import cn.anitabi.navigator.ui.discovery.map.ScreenPoint
 import com.baidu.mapapi.map.BaiduMap
 import com.baidu.mapapi.map.BaiduMapOptions
@@ -50,6 +51,7 @@ private value class BdDisplay(val value: LatLng)
 internal class NativeFrames {
     var loaded = 0
     var issued = 0
+    var resumedInPlace = 0
     var rendered = 0
     var drawn = 0
     var valid = 0
@@ -137,7 +139,7 @@ internal class BaiduStreetSurface(
     @Volatile private var rendered: Frame? = null
     private var pendingRead: Runnable? = null
     private var renderFinished = false
-    private var paddingVersion = -1L
+    private var appliedPadding: DiscoveryMapPadding? = null
     private var requireDraw = false
     override val copyright: String? get() = if (loaded && !destroyed) map.mapCopyrightInfo else null
     override val approval: String? get() = if (loaded && !destroyed) map.mapApprovalNumber else null
@@ -170,7 +172,6 @@ internal class BaiduStreetSurface(
         lastAligned = null
         routeLines?.clear()
         controls.clear()
-        paddingVersion = -1L
     }
 
     fun bind(events: SurfaceEvents, trial: ReviewedTrial, stats: NativeFrames) {
@@ -276,10 +277,14 @@ internal class BaiduStreetSurface(
 
     override fun apply(frame: Frame, snapshot: CameraSnapshot, correction: Alignment?) {
         cancelRead()
-        if (correction == null) {
+        // A stationary return retains the last calibrated anchor and scale. It still
+        // needs a fresh grant, matching SDK draw, projection check and page artwork.
+        val resumeHere = paused && correction == null && lastAligned?.version == snapshot.camera.version &&
+            snapshot == this.snapshot && trial.permits(snapshot, zoom, anchor)
+        if (!resumeHere && correction == null) {
             anchor = snapshot.pixel
             zoom = trial.initialZoom(snapshot)
-        } else {
+        } else if (correction != null) {
             stats.corrected++
             anchor = ScreenPoint(anchor.x + correction.dx, anchor.y + correction.dy)
             zoom += correction.zoomCorrection
@@ -289,14 +294,23 @@ internal class BaiduStreetSurface(
         issued = null
         rendered = null
         this.snapshot = snapshot
-        if (loaded) send() else view.doOnLayout {
+        if (loaded) send(resumeHere) else view.doOnLayout {
             val size = snapshot.camera.layout
             if (current == frame && it.isAttachedToWindow && it.width == size.width && it.height == size.height &&
                 stillPermitted()) events?.streetLaidOut(frame)
         }
     }
 
-    private fun send() {
+    // Some TextureView implementations do not repaint a stationary map on resume.
+    // Reissue just this authorized pose once if the SDK has not produced a draw.
+    private val redraw = Runnable {
+        val frame = issued ?: return@Runnable
+        if (!destroyed && !paused && current == frame && rendered != frame) {
+            runCatching { send() }.onFailure { events?.failed(frame) }
+        }
+    }
+
+    private fun send(resumeHere: Boolean = false) {
         val frame = current ?: return
         view.doOnLayout {
             val layout = snapshot.camera.layout
@@ -304,13 +318,21 @@ internal class BaiduStreetSurface(
                 view.width != layout.width || view.height != layout.height ||
                 !trial.permits(snapshot, zoom, anchor)) return@doOnLayout
             if (paused) {
+                val stationary = resumeHere && appliedPadding == layout.padding && map.mapStatus?.let(::mismatch) == 0
                 paused = false
+                if (stationary) issued = frame
                 view.onResume()
+                if (stationary) {
+                    stats.resumedInPlace++
+                    view.postDelayed(redraw, 250L)
+                    finish()
+                    return@doOnLayout
+                }
             }
-            if (paddingVersion != snapshot.camera.layout.version) {
-                val p = snapshot.camera.layout.padding
+            if (appliedPadding != layout.padding) {
+                val p = layout.padding
                 map.setViewPadding(p.left, p.top, p.right, p.bottom)
-                paddingVersion = snapshot.camera.layout.version
+                appliedPadding = p
             }
             if (!trial.permits(snapshot, zoom, anchor)) return@doOnLayout
             map.setMapStatus(MapStatusUpdateFactory.newMapStatus(requested))
@@ -361,6 +383,7 @@ internal class BaiduStreetSurface(
             return
         }
         issued = null
+        view.removeCallbacks(redraw)
         stats.matched++
         lastAligned = frame.takeIf { measurement?.acceptable == true }
         measurement?.let { trial.projection.observe(snapshot, actual.zoom, it) }
@@ -368,6 +391,7 @@ internal class BaiduStreetSurface(
     }
 
     private fun cancelRead() {
+        view.removeCallbacks(redraw)
         pendingRead?.let(view::removeCallbacks)
         pendingRead = null
     }

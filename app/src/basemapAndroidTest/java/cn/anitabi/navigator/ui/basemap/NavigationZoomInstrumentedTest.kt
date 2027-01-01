@@ -423,7 +423,8 @@ class NavigationZoomInstrumentedTest {
                     assertTrue(host.deck.isEnabled)
                     val stats = "NAV_ZOOM resume=$round home=$home kept=$ownerKept mounts=${host.deck.mounted}" +
                         " releases=${host.deck.released} gaps=${host.deck.drawsWithoutMap - gaps}" +
-                        " openMs=${shown - start} lineMs=${visible - shown} misses=${probe?.misses} errors=${probe?.errors}"
+                        " openMs=${shown - start} lineMs=${visible - shown} misses=${probe?.misses}" +
+                        " noSurface=${probe?.noSurface} errors=${probe?.errors}"
                     InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
                         putString("stream", "\n$stats\n")
                     })

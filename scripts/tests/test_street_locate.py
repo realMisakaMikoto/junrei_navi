@@ -59,7 +59,10 @@ class StreetLocateTest(unittest.TestCase):
         dump = page + "    com.baidu.mapapi.map.TextureMapView{aa01 V.E...... ...}\n"
         ui = ('<?xml version="1.0"?><hierarchy><node package="cn.anitabi.navigator" text="测试行程"/>'
               '<node package="cn.anitabi.navigator" text="百度地图 · TEST"/></hierarchy>')
-        desktop = "  ACTIVITY launcher/.Home def pid=30\n"
+        desktop = "  topResumedActivity=ActivityRecord{def u0 launcher/.Home t4}\n"
+        self.assertEqual("launcher", CHECK.resumed_package(dump + desktop))
+        with self.assertRaises(RuntimeError):
+            CHECK.resumed_package(dump)
         with unittest.mock.patch.object(CHECK.time, "sleep"):
             call = Mock(side_effect=[ui, dump] + ["", desktop, "", dump, ui, dump] * 3)
             self.assertEqual(3, len(CHECK.home_returns(call, CHECK.PACKAGE, "测试行程")))
@@ -69,3 +72,6 @@ class StreetLocateTest(unittest.TestCase):
                     CHECK.home_returns(Mock(side_effect=[ui, dump, "", desktop, "", wrong]), CHECK.PACKAGE, "测试行程")
             with self.assertRaises(RuntimeError):
                 CHECK.home_returns(Mock(return_value=ui), CHECK.PACKAGE, "另一张卡片")
+            still_here = desktop.replace("launcher", CHECK.PACKAGE)
+            with self.assertRaises(RuntimeError):
+                CHECK.home_returns(Mock(side_effect=[ui, dump, "", still_here]), CHECK.PACKAGE, "测试行程")
