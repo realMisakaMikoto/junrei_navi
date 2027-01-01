@@ -40,17 +40,22 @@ internal object MainlandCoverage {
             }
             areas += Area(kind, shell, holes)
         }
-        ViewportCoverage.index(areas)
+        ViewportCoverage.index(areas, includeEstuaries = true)
     } catch (_: Exception) {
         ViewportCoverage.unavailable
     }
 
-    /** A conservative extra grid reserve plus a ground-distance allowance for data precision.
-     * This is an app-side eligibility test. It cannot enforce a provider-side billing limit. */
+    /** Bound app-controlled work in display pixels. A density-scaled 480 dp on EACH side
+     * used to exclude inland cities by checking several screens beyond what the user saw.
+     * The floor allows for overdraw on low-density displays. The dp minimum covers the
+     * 96 dp correction limit, 64 dp control points and 48 dp dot query. Keep the ground
+     * allowance at every scale. SDK prefetch is opaque, so the account limit is still required. */
     fun margins(camera: BusinessCamera): Margins {
         val metresPerPx = camera.snapshot().metresPerPixel
         val density = camera.layout.density
-        return Margins(480f * density + (600.0 / metresPerPx).toFloat(),
-            320f * density + (400.0 / metresPerPx).toFloat())
+        return Margins(
+            enterPx = maxOf(512f, 192f * density) + (600.0 / metresPerPx).toFloat(),
+            keepPx = maxOf(384f, 128f * density) + (400.0 / metresPerPx).toFloat(),
+        )
     }
 }

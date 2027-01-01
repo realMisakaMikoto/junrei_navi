@@ -65,8 +65,9 @@ class MainlandCoverageTest {
         val inlandOverview = camera(10f, point = GeoPoint(34.26, 108.94))
         val coastalOverview = camera(10f, point = SampleScene.stop.coordinate)
         val close = camera(16f, point = SampleScene.stop.coordinate)
-        val limited = mask.limitZoomOut(close, coastalOverview, MainlandCoverage::margins)
-        assertTrue(limited.position.zoom > 10f && limited.position.zoom < 16f)
+        val openSea = camera(10f, point = GeoPoint(31.24, 122.65))
+        val limited = mask.limitZoomOut(close, camera(8f, point = close.position.center), MainlandCoverage::margins)
+        assertTrue(limited.position.zoom > 8f && limited.position.zoom < 16f)
         assertEquals(Coverage.INSIDE, mask.check(limited, close).keep)
         // A zoom-in must not apply the close-up's reserve (in pixels) to the old wide view.
         assertEquals(Coverage.INSIDE, mask.check(close, limited).keep)
@@ -79,7 +80,7 @@ class MainlandCoverageTest {
             assertNull(ViewRequest(focused.snapshot(), result, grants).decide(null).target)
         }
         for ((view, engine) in listOf(inlandOverview to Engine.MAINLAND,
-            coastalOverview to Engine.GLOBAL, eastAsia to Engine.GLOBAL)) {
+            coastalOverview to Engine.MAINLAND, openSea to Engine.GLOBAL, eastAsia to Engine.GLOBAL)) {
             val coverage = mask.check(view)
             for (scene in Scene.entries - Scene.PICK_EMPTY) {
                 val request = ViewRequest(view.snapshot(scene = scene), coverage, grants)

@@ -55,6 +55,8 @@ internal object DiscoveryPages : DiscoveryMapHost {
                 cardMoving = !scene.isCardSettled,
             )
         } else null
-        PageSurface(controls, host, settings, modifier) { state.resize(it.width, it.height, events.value) }
+        PageSurface(controls, host, settings, modifier, scene.controlAreas) {
+            state.resize(it.width, it.height, events.value)
+        }
     }
 }

@@ -1,10 +1,10 @@
 # Discovery map contract
 
-## Installed street maps in v0.6.14
+## Installed street maps in v0.6.16
 
-A reviewed build installs the route and discovery page hosts. Each visible page owns the WGS-84 camera and switch coordinator. At rest for 200 ms, eligible mainland views enter the native street renderer at logical zoom 13 and return to global at 11. An eligible Baidu route above level 11 can prefer street tiles. A navigation lock never overrides coverage or consent. A selection is usable only after its current frame and viewport token are confirmed. A global flight completes or cancels once, and checks the destination before street rendering resumes.
+A reviewed build installs the route and discovery page hosts. Each visible page owns the WGS-84 camera and switch coordinator. After 200 ms at rest, the full viewport and its request reserve determine eligibility at every scale. The [coverage checks](BASEMAP_LIVE.md) include the area behind the card, the path of a moving camera and a separate, conservative test for inland waters in mainland city views. Zooming out during navigation stops at the last permitted camera. A pan or a full-route command can still take the view outside the mainland. A selection is usable only after its current frame and viewport token are confirmed. A global flight completes or cancels once, and checks the destination before street rendering resumes.
 
-MapLibre retains Mapbox Streets, a user-supplied token and the offline OpenFreeMap preference. The selected provider does not start a routing, positioning or navigation task. A fresh street consent is required. Revoking it releases street views without changing independent search and positioning choices. The two native views mount sequentially. A loading state can be visible between them.
+MapLibre retains Mapbox Streets, a user-supplied token and the offline OpenFreeMap preference. The selected provider does not start a routing, positioning or navigation task. A fresh street consent is required. Revoking it releases street views without changing independent search and positioning choices. For an approved handoff, the previous eligible view stays visible while the new texture renders behind it. An outgoing mainland camera must be checked again and must never receive the new out-of-area position. The candidate cannot receive gestures, accessibility actions or selections. One UI frame transfers ownership and attribution, then releases the old view. The measured trip and filter controls displace the credits independently of the camera. A cold street timeout leaves a usable global map and allows one automatic recheck after 30 seconds.
 
 ## Isolated street-map study (2026-12-31)
 

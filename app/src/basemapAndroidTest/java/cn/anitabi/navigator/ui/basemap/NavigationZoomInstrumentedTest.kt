@@ -188,6 +188,13 @@ class NavigationZoomInstrumentedTest {
             assertSame(original, host.deck.owner)
             host.place(host.position.copy(center = SampleScene.stop.coordinate))
         }
+        if (isLiveMap) {
+            ready(Engine.MAINLAND) { it == 10f }
+            rule.runOnIdle {
+                assertTrue(host.onVerifiedStreet)
+                host.place(host.position.copy(center = GeoPoint(31.6, 122.6)))
+            }
+        }
         ready(Engine.GLOBAL) { it == 10f }
         rule.runOnIdle {
             assertSame(host, controls.current)

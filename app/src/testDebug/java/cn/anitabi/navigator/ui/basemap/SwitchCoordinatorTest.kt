@@ -83,6 +83,26 @@ class SwitchCoordinatorTest {
         assertEquals(request.snapshot.camera.position, host.commands.last().second.camera.position)
     }
 
+    @Test fun aVerifiedJumpNeverMovesOrReleasesTheOldSurfaceUntilTheDestinationIsReady() {
+        street()
+        val source = requireNotNull(page.active)
+        val arrival = next(11f, centre = GeoPoint(31.14, 121.43))
+        val before = host.commands.size
+        val cross = arrival.copy(coverage = arrival.coverage.copy(keep = Coverage.MIXED, permittedPrevious = source.version))
+        page.submit(cross, page.interrupt())
+        advance(200)
+        assertTrue(page.holdingPrevious)
+        assertTrue(page.switching)
+        assertSame(source.view, host.input)
+        assertFalse(page.selectable)
+        assertEquals(listOf(Engine.MAINLAND), host.commands.drop(before).map { it.first })
+        assertNotSame(source.view, requireNotNull(page.candidate).view)
+        finish()
+        assertFalse(page.holdingPrevious)
+        assertTrue(source.view in host.releases)
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+    }
+
     @Test fun aGuidedOverviewKeepsOneViewAcrossZoomAndRechecksTheNextAreaBeforeDispatch() {
         val real = grants.copy(concurrentViewsAllowed = false)
         fun guided(zoom: Float, area: Coverage = Coverage.INSIDE, access: Access = real): ViewRequest {
@@ -281,6 +301,71 @@ class SwitchCoordinatorTest {
         assertEquals(host.mounts.size, host.releases.size)
         assertTrue(host.live.isEmpty())
         assertEquals(Reason.CLOSED, page.reason)
+    }
+
+    @Test fun consentCanPrepareStreetWithoutWaitingForAnotherGlobalFrameOrATouch() {
+        val globalOnly = grants.copy(consent = null)
+        val city = next(access = globalOnly)
+        page.submit(city)
+        finish()
+        val old = requireNotNull(page.active)
+        host.applied = { error("An unchanged global camera needs no second frame") }
+        page.submit(city.copy(access = grants.copy(revision = 1)), page.interrupt())
+        advance(200)
+        val street = requireNotNull(page.candidate)
+        assertEquals(Engine.MAINLAND, street.view.engine)
+        assertSame(old.view, host.input)
+        assertEquals(2, host.live.size)
+        page.rendered(street, ok.copy(overlays = false))
+        advance(200)
+        assertSame(old.view, host.input)
+        finish()
+        page.rendered(old, ok)
+        assertSame(street.view, host.input)
+        assertEquals(1, host.live.size)
+    }
+
+    @Test fun timeoutOffersOneRecheckAtRestButNoLoopAfterASecondFailure() {
+        overview()
+        val global = host.input
+        page.submit(next())
+        advance(200)
+        advance(3000)
+        assertSame(global, host.input)
+        assertEquals(30_000L, page.retryDelayMs)
+        advance(29_999)
+        assertFalse(page.takeTimeoutRetry())
+        time++
+        assertTrue(page.takeTimeoutRetry())
+        assertFalse(page.takeTimeoutRetry())
+        page.submit(next(), page.interrupt())
+        advance(200)
+        advance(3000)
+        assertSame(global, host.input)
+        assertNull(page.retryDelayMs)
+        page.submit(next(access = grants.copy(consent = false)))
+        assertNull(page.retryDelayMs)
+        page.close()
+        assertFalse(page.takeTimeoutRetry())
+    }
+
+    @Test fun anInterruptedPinchCanKeepOnlyTheLastCheckedStreetCameraWhileGlobalLoads() {
+        street()
+        val visible = requireNotNull(host.input)
+        host.applied = {}
+        page.submit(next(interaction = Interaction(touching = true)))
+        val checked = requireNotNull(page.active)
+        val before = host.commands.size
+        val outside = next(area = Coverage.MIXED)
+        page.submit(outside.copy(coverage = outside.coverage.copy(permittedPrevious = checked.version)))
+        advance(200)
+        assertTrue(page.holdingPrevious)
+        assertSame(visible, host.input)
+        assertEquals(listOf(Engine.GLOBAL), host.commands.drop(before).map { it.first })
+        assertFalse(page.selectable)
+        finish()
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+        assertTrue(visible in host.releases)
     }
 
     @Test fun timeoutCooldownRetryFailedAlignmentAndNativeLoadFailureNeverLoop() {

@@ -42,7 +42,9 @@ internal class DeviceTrial(
         online = app.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED &&
             !app.container.isOffline(),
         sdkAvailable = true, requestsBounded = BuildConfig.TRIAL_COST_BOUNDED,
-        concurrentViewsAllowed = false,
+        // Reviewed builds may prepare a passive texture underneath the sole visible map.
+        // The same access check gates both view construction and every camera command.
+        concurrentViewsAllowed = BuildConfig.TRIAL_SCOPE && BuildConfig.TRIAL_COST_BOUNDED,
     )
 
     override fun authorize(camera: BusinessCamera?, offlineRevision: Int?) {
