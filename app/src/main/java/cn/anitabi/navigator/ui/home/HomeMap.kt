@@ -150,6 +150,10 @@ internal fun HomeMap(
     }
 }
 
+/** Both positions are measured from the bottom of the map, including the tabs below the card. */
+internal fun SheetInsets.aboveTabs(height: Dp): SheetInsets = if (height == 0.dp) this else
+    copy(liveBottom = liveBottom + height, settledBottom = settledBottom + height)
+
 /** What the card and the bars around it cover of the map, which runs under all of them. */
 internal fun homeMapPadding(insets: SheetInsets, statusBarPx: Int, density: Density): DiscoveryMapPadding = with(density) {
     DiscoveryMapPadding(

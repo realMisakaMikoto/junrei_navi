@@ -76,6 +76,24 @@ class CoverageTest {
         assertThrows(IllegalArgumentException::class.java) { Margins(0f, 0f) }
     }
 
+    @Test fun theSearchCardMayMoveOverAFrozenMapButTheSurfaceCannotChangeSize() = runBlocking {
+        val index = cover(land, Area(AreaKind.EXCLUDED, box(4,4,6,6)))
+        val from = camera(point = GeoPoint(2.0, 2.0))
+        val room = from.layout.copy(padding = from.layout.padding.copy(bottom = 300), version = 2)
+        val to = camera(point = GeoPoint(8.0, 8.0), revision = 2).copy(layout = room)
+        val crossed = index.check(to, from)
+        assertEquals(Coverage.INSIDE, crossed.entry)
+        assertEquals(Coverage.MIXED, crossed.keep)
+        assertEquals(from.version, crossed.permittedPrevious)
+        assertEquals(to.version, crossed.version)
+        for (changed in listOf(room.copy(width = 1100), room.copy(height = 1800), room.copy(density = 2f))) {
+            assertNull(index.check(to.copy(layout = changed), from).permittedPrevious)
+        }
+        val removed = cover(land, Area(AreaKind.EXCLUDED, box(1,1,3,3)))
+        assertNull(removed.check(to, from).permittedPrevious)
+        assertNull(ViewportCoverage.unavailable.check(to, from).permittedPrevious)
+    }
+
     @Test fun holdingAStillViewRequiresItsOwnFreshContainmentAndTheSameLayout() = runBlocking {
         val old = camera(17f, 2, GeoPoint(6.0, 6.0), layoutVersion = 4)
         val wider = camera(5f, 3, old.position.center, layoutVersion = 4)

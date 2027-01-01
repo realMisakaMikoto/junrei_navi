@@ -102,6 +102,12 @@ internal class ViewportCoverage private constructor(
         }
     }
 
+    // A closing search sheet changes the content inset, not the bounds of the old texture.
+    // Its unchanged camera was issued with the OLD padding. Check that whole footprint below.
+    // A resize, density change or unrelated layout invalidation still retires the old view.
+    private fun MapLayout.canStayBehind(next: MapLayout) =
+        this == next || (padding != next.padding && width == next.width && height == next.height && density == next.density)
+
     /** Include the swept area of a pan. A flight with an unbounded path must use the global engine. */
     suspend fun check(
         camera: BusinessCamera,
@@ -122,7 +128,7 @@ internal class ViewportCoverage private constructor(
             else -> classify(start.including(end), null, visible)
         }
         val stillPermitted = previous?.takeIf {
-            (keep == Coverage.INSIDE || keep == Coverage.MIXED) && it.layout == camera.layout &&
+            (keep == Coverage.INSIDE || keep == Coverage.MIXED) && it.layout.canStayBehind(camera.layout) &&
                 classify(start, null, it.footprint(0f)) == Coverage.INSIDE
         }
         CoverageResult(camera.version, entry, keep, stillPermitted?.version)

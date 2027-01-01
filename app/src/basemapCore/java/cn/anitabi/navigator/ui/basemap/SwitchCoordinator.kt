@@ -186,8 +186,9 @@ internal class SwitchCoordinator(
             choice.target == Engine.MAINLAND && choice.reason == Reason.STREET
         holdingPrevious = choice.stopCurrent && visualChange && current == Engine.MAINLAND &&
             next.access.concurrentViewsAllowed && sameAccess &&
-            shown != null && shown.version == next.coverage.permittedPrevious &&
-            shown.version.layout == next.snapshot.camera.version.layout
+            // submit already checked the new layout. The separate proof names the exact old
+            // camera and layout, which may still include the open search sheet.
+            shown != null && shown.version == next.coverage.permittedPrevious
         if (choice.stopCurrent && !holdingPrevious) dropActive()
         // A disallowed target is never sent to the old map, even for the first frame of a flight.
         val old = active
