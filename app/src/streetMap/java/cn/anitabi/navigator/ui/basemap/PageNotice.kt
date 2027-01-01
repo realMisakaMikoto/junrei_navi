@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.discovery.map.ScreenRect
 import cn.anitabi.navigator.ui.map.MapCredits
+import cn.anitabi.navigator.ui.map.creditLift
 
 /** Credit the visible renderer only, above the card and below system chrome. */
 @Composable

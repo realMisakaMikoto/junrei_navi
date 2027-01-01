@@ -121,6 +121,7 @@ internal fun PickSheet(
                 points = points, selectedIds = chosen, focusedPointId = hits.singleOrNull(),
                 imagesEnabled = ui.imagesEnabled, darkTheme = ui.darkTheme,
                 scenePreviews = ui.scenePreviews, padding = padding,
+                creditBottom = insets.liveBottom,
                 startCamera = start, cameraCommand = command,
                 onCameraCommandApplied = { sequence, _ -> if (command?.sequence == sequence) command = null },
                 onVisibleIdsChanged = { visible = it },

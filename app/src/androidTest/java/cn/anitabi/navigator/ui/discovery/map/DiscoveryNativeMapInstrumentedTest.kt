@@ -18,8 +18,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Density
@@ -34,6 +37,8 @@ import cn.anitabi.navigator.data.discovery.DiscoveryLoadTraceConfig
 import cn.anitabi.navigator.data.images.AnitabiImageReference
 import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.diagnostics.LocalDiscoveryTrace
+import cn.anitabi.navigator.ui.copy.MapCopy
+import cn.anitabi.navigator.ui.tapOnScreen
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
 import cn.anitabi.navigator.ui.map.MapLibreMapView
 import cn.anitabi.navigator.security.AppAppearance
@@ -73,6 +78,27 @@ import org.maplibre.android.maps.MapView
 class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
     @Test
     fun projectionAndBitmapAnchorSurvivePresentationChanges() = verifyMap()
+
+    @Test
+    fun theSourceStripRemainsTappableAboveAPointCardAndTripButton() {
+        val harness = Harness()
+        show(harness)
+        awaitPoint(harness)
+        val view = nativeView(harness)
+        val strip = composeRule.onNodeWithTag("map-credits")
+        composeRule.waitUntil(10_000) { strip.isDisplayed() }
+        val frame = composeRule.onNodeWithTag(MAP_TAG).fetchSemanticsNode().boundsInRoot
+        val edge = view.height / 2
+        composeRule.runOnIdle {
+            harness.padding = PADDING.copy(bottom = view.height - edge)
+            harness.controls = listOf(ScreenRect(36f, edge - 100f, 210f, edge - 10f))
+        }
+        val bounds = strip.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("$bounds above button on $frame", bounds.bottom <= frame.top + edge - 100f)
+        assertSame(view, nativeView(harness))
+        strip.tapOnScreen()
+        composeRule.onNodeWithText(MapCopy.SOURCES).assertIsDisplayed()
+    }
 
     @Test
     fun aSceneMovesOutOfTheWayOfAControlAndLetsADragReachTheNativeMap() {

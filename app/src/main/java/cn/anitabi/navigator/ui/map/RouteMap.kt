@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +55,7 @@ import cn.anitabi.navigator.ui.design.MapPill
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.discovery.map.ScreenRect
+import cn.anitabi.navigator.ui.home.MapControlAreas
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
 import cn.anitabi.navigator.ui.navigation.TripPaints
 import org.maplibre.android.gestures.MoveGestureDetector
@@ -210,10 +212,11 @@ internal fun RouteMap(
     val last = rememberLastCamera(isMoved = aim is RouteAim.Leave)
     val location = if (guidance != null) rememberLocationGlide(guidance.location) else remember { mutableStateOf(null) }
     val heading = if (guidance != null) rememberUserHeading(guidance) else remember { mutableStateOf(null) }
+    val overviewButton = remember { MapControlAreas() }
     val page = RoutePage(content, guidance, room, padding, last, stopOverlay != null, selectedStopId, location, heading,
-        { viewport = it }, onMoved, onBearing, creditObstacles)
+        { viewport = it }, onMoved, onBearing, creditObstacles + overviewButton.onMap())
 
-    Box(modifier) {
+    Box(modifier.then(overviewButton.mapOrigin)) {
         val view = LocalRouteMapHost.current.render(page, Modifier.fillMaxSize().onFingers(onTouch, onMoved))
         if (!page.customStops && content.hasBaiduLeg && view?.baiduTiles != true && room.isOpen) {
             Surface(
@@ -234,7 +237,7 @@ internal fun RouteMap(
                     NavigationStopTaps(view.stops, content, onStopTap)
                 }
             }
-            if (guidance == null) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding)
+            if (guidance == null) ShowAllPill(look, hasRoute = content.legs.isNotEmpty(), room, padding, overviewButton)
         }
         RouteCameraEffects(view?.session, room, aim, location, heading)
     }
@@ -256,6 +259,7 @@ internal object MapLibreRouteHost : RouteMapHost {
             onViewportSizeChanged = { width, height -> page.onSize(IntSize(width, height)) },
             isPlaced = session?.isPlaced == true,
             messagePadding = page.padding,
+            creditObstacles = page.creditObstacles,
         )
         if (!page.customStops) DrawnRoute(live.style, page.content, page.guidance?.legIndex)
         MapMoves(live.map, page.onMoved) { page.movedTo(it, session?.isPlaced == true) }
@@ -278,7 +282,7 @@ private val PILL_START = 44.dp
 
 /** Brings the whole route back on a map without other buttons, once the user has moved the map. */
 @Composable
-private fun BoxScope.ShowAllPill(look: FreeLook, hasRoute: Boolean, room: RouteRoom, padding: PaddingValues) {
+private fun BoxScope.ShowAllPill(look: FreeLook, hasRoute: Boolean, room: RouteRoom, padding: PaddingValues, area: MapControlAreas) {
     val start = padding.calculateStartPadding(LocalLayoutDirection.current)
     // The padding changes when the card has come to rest, and the pill then goes after it.
     val bottom by animateDpAsState(padding.calculateBottomPadding(), Motion.spatial(), label = "pill")
@@ -292,7 +296,8 @@ private fun BoxScope.ShowAllPill(look: FreeLook, hasRoute: Boolean, room: RouteR
             if (hasRoute) GuidanceCopy.OVERVIEW else RouteMapCopy.ALL_PLACES,
             Icons.Rounded.ZoomOutMap,
             look::showAll,
-            Modifier.padding(start = PILL_START, top = Space.m, end = Space.m, bottom = Space.m),
+            Modifier.padding(start = PILL_START, top = Space.m, end = Space.m, bottom = Space.m)
+                .onGloballyPositioned(area.reserve("overview")),
         )
     }
 }

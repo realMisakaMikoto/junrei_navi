@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -55,6 +56,7 @@ import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.discovery.map.NativeMap
 import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.settings.MapSources
+import cn.anitabi.navigator.ui.tapOnScreen
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -193,11 +195,9 @@ class RouteMapInstrumentedTest {
     @Test
     fun theMarkInTheCornerListsWhoseMapItIs() {
         show()
-        composeRule.runOnIdle {
-            val marks = ArrayList<View>()
-            root.findViewsWithText(marks, MapCopy.SOURCES, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
-            marks.single().performClick()
-        }
+        val strip = composeRule.onNodeWithTag("map-credits")
+        composeRule.waitUntil(10_000) { strip.isDisplayed() }
+        strip.tapOnScreen()
         composeRule.onNodeWithText(MapCopy.SOURCES).assertIsDisplayed()
         MapSources.forEach { (name) -> composeRule.onNodeWithText(name).assertIsDisplayed() }
     }
@@ -211,6 +211,9 @@ class RouteMapInstrumentedTest {
 
         drag(map)
         composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).assertIsDisplayed()
+        val strip = composeRule.onNodeWithTag("map-credits").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val pill = composeRule.onNodeWithText(RouteMapCopy.ALL_PLACES).fetchSemanticsNode().boundsInRoot
+        assertFalse("$strip under $pill", strip.overlaps(pill))
         val left = composeRule.runOnIdle { map.cameraPosition }
         composeRule.runOnIdle { card = LOWER_CARD }
         composeRule.mainClock.advanceTimeBy(1_000)

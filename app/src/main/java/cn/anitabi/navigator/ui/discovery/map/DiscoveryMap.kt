@@ -12,6 +12,7 @@ import cn.anitabi.navigator.ui.map.rememberLocationGlide
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -73,6 +74,8 @@ fun DiscoveryMap(
     onNeedDetails: (Long) -> Unit = {},
     onPickCoordinate: ((GeoPoint) -> Unit)? = null,
     controlAreas: List<ScreenRect> = emptyList(),
+    /** Follow the card during a drag. The camera continues to use the settled [padding]. */
+    creditBottom: Dp? = null,
 ) {
     val fontDensity = LocalDensity.current
     val events = rememberUpdatedState(DiscoveryMapEvents(onVisibleIdsChanged, onPointClick, onOverlapClick, onSubjectClick,
@@ -81,7 +84,7 @@ fun DiscoveryMap(
     val state = remember { DiscoveryMapState() }
     val session = remember(state.adapter) { state.adapter?.let { DiscoveryMapSession(it) } }
     val scene = DiscoveryMapScene(dataVersion, points, selectedIds, focusedPointId, imagesEnabled, darkTheme,
-        padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled, scenePreviews, controlAreas)
+        padding, viewportToken, fontDensity, outlineColorArgb, startCamera, isCardSettled, scenePreviews, controlAreas, creditBottom)
 
     DiscoveryUserLocationEffects(session, scene, userLocation, userHeading, userLocationApproximate, userAccuracyMeters)
     DisposableEffect(padding, state.width, state.height, fontDensity, imagesEnabled) {
@@ -89,9 +92,9 @@ fun DiscoveryMap(
         events.value.onViewportInvalidated(DiscoveryViewportInvalidation.LAYOUT)
         onDispose { }
     }
-    androidx.compose.foundation.layout.Box(modifier) {
+    androidx.compose.foundation.layout.Box(modifier.then(state.credits.mapOrigin)) {
         LocalDiscoveryMapHost.current.View(state, session, scene, Modifier.matchParentSize(), events, onPickCoordinate != null)
-        if (scenePreviews) ScenePictures(state, controlAreas, onNeedDetails, onPointClick)
+        if (scenePreviews) ScenePictures(state, controlAreas + state.credits.onMap(), onNeedDetails, onPointClick)
     }
     DiscoveryMapListeners(state, session, scene.density, currentCommand, events, onPickCoordinate)
     DiscoveryIndexEffect(state, scene, events)

@@ -1,5 +1,6 @@
 package cn.anitabi.navigator.ui.discovery.map
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
@@ -60,6 +61,12 @@ internal object MapLibreDiscoveryHost : DiscoveryMapHost {
         MapLibreMapView(
             darkTheme = scene.darkTheme,
             coveredNames = hidden,
+            messagePadding = with(scene.fontDensity) {
+                PaddingValues(start = padding.left.toDp(), top = padding.top.toDp(), end = padding.right.toDp(),
+                    bottom = scene.creditBottom ?: padding.bottom.toDp())
+            },
+            creditObstacles = scene.controlAreas,
+            creditArea = state.credits,
             modifier = modifier,
             onMapReady = { ready ->
                 state.adapter = MapLibreDiscoveryMapAdapter(ready) { at, long -> state.pictureTap?.invoke(at, long) == true }

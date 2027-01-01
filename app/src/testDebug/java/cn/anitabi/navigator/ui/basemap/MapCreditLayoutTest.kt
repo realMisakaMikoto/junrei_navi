@@ -1,6 +1,7 @@
 package cn.anitabi.navigator.ui.basemap
 
 import cn.anitabi.navigator.ui.discovery.map.ScreenRect
+import cn.anitabi.navigator.ui.map.creditLift
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

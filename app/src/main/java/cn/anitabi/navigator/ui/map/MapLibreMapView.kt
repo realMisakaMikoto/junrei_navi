@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +41,8 @@ import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.OutlineButton
+import cn.anitabi.navigator.ui.discovery.map.ScreenRect
+import cn.anitabi.navigator.ui.home.MapControlAreas
 import cn.anitabi.navigator.ui.settings.SourcesDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,9 +75,11 @@ internal fun MapLibreMapView(
     onViewportSizeChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
     /** Whether the map has been moved to where it is meant to open; it stays hidden until then. */
     isPlaced: Boolean = true,
-    /** What covers the map; the message in place of a map that failed keeps clear of it. */
+    /** What covers the map. Keep the source strip and any failure message clear of it. */
     messagePadding: PaddingValues = PaddingValues(),
     coveredNames: List<android.graphics.RectF> = emptyList(),
+    creditObstacles: List<ScreenRect> = emptyList(),
+    creditArea: MapControlAreas? = null,
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
@@ -116,6 +118,7 @@ internal fun MapLibreMapView(
     // hidden behind map-coloured paper; the map then fades in, so a screen change never flashes.
     var styleShown by remember(mapView) { mutableStateOf(false) }
     var mapbox by remember(mapView) { mutableStateOf(false) }
+    val localStyle = LocalMapStyleJson.current
     val mapAlpha by animateFloatAsState(if (styleShown && isPlaced) 1f else 0f, Motion.screen(), label = "map")
 
     Box(
@@ -124,9 +127,8 @@ internal fun MapLibreMapView(
             .onSizeChanged { size -> currentOnSize.value(size.width, size.height) },
     ) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
-        if (styleShown && isPlaced && mapbox) {
-            MapCredits(true, onOpen = { sources.isOpen = true },
-                modifier = Modifier.align(Alignment.BottomStart).padding(messagePadding))
+        if (styleShown && isPlaced && localStyle == null) {
+            MapCreditStrip(mapbox, messagePadding, creditObstacles, creditArea) { sources.isOpen = true }
         }
     }
 
@@ -180,7 +182,6 @@ internal fun MapLibreMapView(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val localStyle = LocalMapStyleJson.current
     LaunchedEffect(map, darkTheme, apiKeys, localStyle) {
         val ready = map ?: return@LaunchedEffect
         // The first read decrypts the keys, which is too slow for the main thread.
@@ -196,7 +197,8 @@ internal fun MapLibreMapView(
                     trace.mark(DiscoveryLoadPhase.BASEMAP_RENDER_OBSERVED)
                     styleShown = true
                     mapbox = usesMapbox
-                    ready.uiSettings.setAttributionEnabled(!usesMapbox)
+                    // Only a self-contained test style lacks the app's visible source strip.
+                    ready.uiSettings.setAttributionEnabled(localStyle != null)
                     labels[0]?.release()
                     labels[0] = if (style.getLayer("road-names") != null) {
                         StreetNames(mapView, ready, darkTheme).also { it.blocked = covered.value }

@@ -7,9 +7,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportToken
+import cn.anitabi.navigator.ui.home.MapControlAreas
 import kotlin.math.abs
 
 /** The caller's callbacks, read through one updated state so effects never hold stale ones. */
@@ -45,6 +47,7 @@ internal class DiscoveryMapScene(
     val isCardSettled: Boolean = true,
     val scenePreviews: Boolean = true,
     val controlAreas: List<ScreenRect> = emptyList(),
+    val creditBottom: Dp? = null,
 ) {
     val density: Float get() = fontDensity.density
     val showsEveryWork: Boolean get() = outlineColorArgb == null
@@ -82,6 +85,7 @@ internal class DiscoveryViewportDots(
 /** What one discovery map knows, for the life of its view. */
 @Stable
 internal class DiscoveryMapState {
+    val credits = MapControlAreas()
     /** Kept while only some works are shown, so that the whole map is back at once. Plain: nothing is drawn from them directly. */
     var wholeIndex: DiscoveryWholeIndex? = null
     var wholeDots: DiscoveryWholeDots? = null
