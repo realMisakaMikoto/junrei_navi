@@ -255,6 +255,8 @@ jobs:
         if: matrix.suite == 'navigation'
         run: |
           set -o pipefail
+          # Finish cold-launch service bindings while the package still has its UID.
+          adb shell am force-stop cn.anitabi.navigator
           adb uninstall cn.anitabi.navigator
           adb install -r apk/app-debug.apk
           adb install -r apk/app-debug-androidTest.apk
@@ -271,6 +273,7 @@ jobs:
       - name: Verify complete first-run onboarding
         run: |
           set -o pipefail
+          adb shell am force-stop cn.anitabi.navigator
           adb uninstall cn.anitabi.navigator.test || true
           adb uninstall cn.anitabi.navigator || true
           adb install apk/app-debug.apk
@@ -384,6 +387,7 @@ jobs:
         if: matrix.suite == 'navigation'
         run: |
           set -o pipefail
+          adb shell am force-stop cn.anitabi.navigator
           adb uninstall cn.anitabi.navigator.test || true
           adb uninstall cn.anitabi.navigator || true
           adb install apk/app-debug.apk
