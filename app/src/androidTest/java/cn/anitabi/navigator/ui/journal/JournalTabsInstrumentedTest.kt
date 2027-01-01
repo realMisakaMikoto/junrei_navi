@@ -19,6 +19,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
+import androidx.test.espresso.action.ViewActions
+import androidx.test.espresso.matcher.RootMatchers
+import androidx.test.espresso.matcher.ViewMatchers
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.MemoryDiscoveryCache
 import cn.anitabi.navigator.SyntheticDiscoveryFixture
@@ -45,6 +48,13 @@ class JournalTabsInstrumentedTest {
     private lateinit var openBook: Book
 
     @After fun removeFixture() { folder.deleteRecursively() }
+
+    private fun hideCameraKeyboard() {
+        // The note editor is in the camera dialog. The Activity behind it cannot
+        // gain focus while the dialog is open, even if its own layout is settled.
+        Espresso.onView(ViewMatchers.isRoot()).inRoot(RootMatchers.isDialog())
+            .perform(ViewActions.closeSoftKeyboard())
+    }
 
     private fun show(large: Boolean) {
         val data = SyntheticDiscoveryFixture.snapshot()
@@ -135,7 +145,7 @@ class JournalTabsInstrumentedTest {
                 openBook.open(Page.Camera(scene, null).apply { capture.replace(original) })
             }
             ui.waitForIdle()
-            Espresso.closeSoftKeyboard()
+            hideCameraKeyboard()
             ui.onNodeWithTag("save_comparison").assertIsDisplayed().assertIsEnabled().performClick()
             ui.waitUntil(10_000) { store.state.value.visits.count { it.photo != null } == index + 1 }
             ui.onNodeWithTag("journal_feedback_action").performClick()
@@ -205,7 +215,7 @@ class JournalTabsInstrumentedTest {
             val title = ui.onNodeWithText("第 1 站 · ${scene.name}")
             // On Android 8 the note field can open the IME as the dialog appears.
             // The camera deliberately hides its header while typing.
-            Espresso.closeSoftKeyboard()
+            hideCameraKeyboard()
             ui.waitUntil(5_000) { title.isDisplayed() }
             title.assertIsDisplayed()
             ui.onNodeWithTag("save_comparison").captureFrontendReview("camera-save", nativeWindow = true)

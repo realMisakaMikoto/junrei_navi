@@ -4,10 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.view.MotionEvent
 import android.view.Gravity
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.view.isEmpty
+import androidx.core.view.isNotEmpty
+import androidx.core.view.isVisible
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.data.network.baidu.BaiduUse
@@ -164,7 +167,7 @@ internal class SampleDeck(
 
     init {
         addView(cover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        if (window != null && window.childCount > 0) cover.visibility = GONE
+        if (window?.isNotEmpty() == true) cover.visibility = GONE
         suspendInput()
         isClickable = true
         isFocusable = true
@@ -334,7 +337,7 @@ internal class SampleDeck(
         if (streetPaused || !isEnabled && current != null) return
         val surface = surfaces[current]
         if (surface == null) {
-            if (window == null || window.childCount == 0 || cover.visibility == VISIBLE) drawsWithoutMap++
+            if (window == null || window.isEmpty() || cover.isVisible) drawsWithoutMap++
             return
         }
         art.page?.let { layer ->

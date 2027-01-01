@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.basemap
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Debug
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -13,7 +14,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -22,7 +22,6 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.navigation.NavigationRuntime
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
-import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.map.LocalRouteMapHost
 import cn.anitabi.navigator.ui.map.RouteMap
 import cn.anitabi.navigator.ui.map.RouteMapContent
@@ -39,6 +38,7 @@ class WindowMapInstrumentedTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private enum class Screen { PLAN, PREVIEW, SAVED, SETTINGS, CHENGDU, TOKYO }
     private val page = mutableStateOf(Screen.PREVIEW)
+    private val overlap = mutableStateOf(false)
     private lateinit var controls: PageControls
     private lateinit var window: MapWindow
     private var lineColor = 0
@@ -93,6 +93,11 @@ class WindowMapInstrumentedTest {
                                 }
                             }
                         }
+                        if (overlap.value) {
+                            // The incoming destination is resumed while the outgoing page is
+                            // still composed. Its bottom sheet has a different inset.
+                            RouteMap(draft, Modifier.fillMaxSize(), PaddingValues(bottom = 160.dp))
+                        }
                     }
                 }
             }
@@ -107,7 +112,7 @@ class WindowMapInstrumentedTest {
                     current !== old && current.status.engine == engine && current.status.ready &&
                         !current.status.loading && current.deck.isEnabled &&
                         (engine == Engine.GLOBAL || current.onVerifiedStreet) &&
-                        (page.value != Screen.PREVIEW || current.deck.displayedRouteLines?.count == 1)
+                        (overlap.value || page.value != Screen.PREVIEW || current.deck.displayedRouteLines?.count == 1)
                 } == true
             }
         }
@@ -163,13 +168,24 @@ class WindowMapInstrumentedTest {
 
     private fun drag(): DiscoveryCameraPosition {
         val before = rule.runOnIdle { host.position }
-        val start = rule.runOnIdle {
-            val origin = IntArray(2).also(host.deck::getLocationOnScreen)
-            Offset(origin[0] + host.deck.width * .5f, origin[1] + host.deck.height * .28f)
+        val commands = rule.runOnIdle { host.deck.nativeFrames.issued }
+        val swipe = rule.runOnIdle {
+            val deck = host.deck
+            check(deck.hasWindowFocus() && deck.isEnabled)
+            val origin = IntArray(2).also(deck::getLocationOnScreen)
+            val x = origin[0] + deck.width / 2
+            val y = origin[1] + deck.height * 28 / 100
+            "input touchscreen swipe $x $y ${x + 100} $y 450"
         }
-        NativeTouch.drag(start, start + Offset(100f, 0f))
+        // sendPointerSync can wait out a task animation after the test has already
+        // stamped ACTION_DOWN. Let Android timestamp the drag when it actually begins.
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(swipe)
+        ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { check(it.readText().isBlank()) }
         rule.waitUntil(8_000) { rule.runOnUiThread { !host.inGesture && host.position != before && host.status.ready } }
-        return rule.runOnIdle { host.position }
+        return rule.runOnIdle {
+            assertTrue(host.deck.nativeFrames.issued > commands)
+            host.position
+        }
     }
 
     private fun report(value: String) {
@@ -200,20 +216,23 @@ class WindowMapInstrumentedTest {
                 RouteStripProbe(rule.activity.window, preview.deck, lineColor).apply { start() }
             }
             try {
-                rule.waitUntil(8_000) { rule.runOnUiThread { probe.hits > 0 } }
-                val drawn = SystemClock.elapsedRealtime() - start
+                rule.waitUntil(8_000) { rule.runOnUiThread { probe.hits > 0 && probe.firstEnabledAt > 0L } }
                 assertSame(preview, ready())
-                val interactive = SystemClock.elapsedRealtime() - start
                 rule.runOnIdle {
+                    val drawn = probe.firstLineAt - start
+                    val interactive = probe.firstEnabledAt - start
                     assertEquals(moved, preview.position)
                     assertSame(texture, preview.deck.streetView)
                     assertEquals(gaps, preview.deck.drawsWithoutMap)
                     assertEquals(1, preview.deck.displayedRouteLines?.creations)
+                    report("preview=$index firstLineMs=$drawn enabledMs=$interactive hits=${probe.hits}" +
+                        " missing=${probe.misses} solid=${probe.solidStrips} black=${probe.blackStrips} gaps=0")
                     assertEquals(0, probe.errors)
-                    report("preview=$index firstLineMs=$drawn readyByMs=$interactive missing=${probe.misses} gaps=0")
+                    assertEquals(0, probe.blackStrips)
                 }
             } finally {
                 rule.runOnUiThread { probe.stop() }
+                rule.waitUntil(2_000) { rule.runOnUiThread { !probe.pending } }
             }
         }
         val last = drag()
@@ -284,5 +303,37 @@ class WindowMapInstrumentedTest {
         val returned = switch(Screen.PREVIEW)
         assertEquals(moved, rule.runOnIdle { returned.position })
         assertFalse(NavigationRuntime.state.value.isInHand)
+    }
+
+    @Test fun delayedPauseAndDisposeCannotRetireTheIncomingOwner() {
+        val outgoing = open()
+        val texture = rule.runOnIdle { requireNotNull(outgoing.deck.streetView) }
+        val retired = rule.runOnIdle {
+            Frame(requireNotNull(outgoing.deck.owner), requireNotNull(outgoing.currentCamera).version, 1, 0, 1)
+        }
+        rule.runOnUiThread { overlap.value = true }
+        val incoming = ready(outgoing)
+        rule.runOnIdle {
+            assertNull(outgoing.deck.owner)
+            assertFalse(outgoing.deck.isEnabled)
+            assertFalse(outgoing.deck.performClick())
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, outgoing.deck.importantForAccessibility)
+            assertSame(texture, incoming.deck.streetView)
+            assertNotSame(retired.view, incoming.deck.owner)
+            assertEquals(0, incoming.deck.displayedRouteLines?.count)
+            val center = incoming.position
+            val commands = incoming.deck.nativeFrames.issued
+            outgoing.visible(false)
+            outgoing.failed(retired, Reason.TILES)
+            incoming.failed(retired, Reason.TILES)
+            incoming.rendered(retired, RenderProof(true, true, true, true, true, outgoing.lastAlignment))
+            assertEquals(center, incoming.position)
+            assertEquals(commands, incoming.deck.nativeFrames.issued)
+            page.value = Screen.SETTINGS
+        }
+        rule.waitUntil(5_000) { rule.runOnUiThread { outgoing.deck.gestures == null } }
+        assertSame(incoming, ready())
+        assertSame(texture, rule.runOnIdle { incoming.deck.streetView })
+        drag()
     }
 }

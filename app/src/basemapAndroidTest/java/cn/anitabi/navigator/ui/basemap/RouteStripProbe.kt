@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.View
@@ -30,6 +31,14 @@ internal class RouteStripProbe(
         private set
     var errors = 0
         private set
+    var firstLineAt = 0L
+        private set
+    var firstEnabledAt = 0L
+        private set
+    var solidStrips = 0
+        private set
+    var blackStrips = 0
+        private set
     private var checking = false
     private var left = Int.MAX_VALUE
     private var right = -1
@@ -48,6 +57,10 @@ internal class RouteStripProbe(
         hits = 0
         misses = 0
         errors = 0
+        firstLineAt = 0L
+        firstEnabledAt = 0L
+        solidStrips = 0
+        blackStrips = 0
         streak = 0
         longestMiss = 0
         left = Int.MAX_VALUE
@@ -62,6 +75,7 @@ internal class RouteStripProbe(
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
         Choreographer.getInstance().postFrameCallback(this)
+        if (firstEnabledAt == 0L && view.isEnabled && view.isShown) firstEnabledAt = SystemClock.elapsedRealtime()
         if (pending || !view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return
         val origin = IntArray(2).also(view::getLocationInWindow)
         val y = origin[1] + (view.height * .30f).toInt()
@@ -74,6 +88,7 @@ internal class RouteStripProbe(
                 if (during == checking) {
                     if (status != PixelCopy.SUCCESS) errors++
                     else if (containsLine(bitmap)) {
+                        if (firstLineAt == 0L) firstLineAt = SystemClock.elapsedRealtime()
                         hits++
                         streak = 0
                     } else {
@@ -91,6 +106,9 @@ internal class RouteStripProbe(
     private fun containsLine(image: Bitmap): Boolean {
         val pixels = IntArray(image.width * image.height)
         image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+        // These flags describe only this narrow sample, never the rest of the display.
+        if (pixels.all { it == pixels[0] }) solidStrips++
+        if (pixels.all { it and 0x00ffffff == 0 }) blackStrips++
         // Require a run of interior pixels on two separate rows. A single speck or
         // the user's blue location dot below the probe must not count as the route.
         fun runAt(row: Int): Int {
