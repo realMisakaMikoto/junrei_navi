@@ -156,7 +156,7 @@ internal class ViewportCoverage private constructor(
         previous: BusinessCamera, requested: BusinessCamera, margins: (BusinessCamera) -> Margins,
     ): BusinessCamera = withContext(Dispatchers.Default) {
         if (previous.layout != requested.layout || !previous.flat || !requested.flat ||
-            previous.position.bearing != 0f || requested.position.bearing != 0f ||
+            previous.position.bearing != requested.position.bearing ||
             requested.position.zoom >= previous.position.zoom) return@withContext requested
         val old = previous.footprint(margins(previous).keepPx) ?: return@withContext requested
         val end = requested.footprint(margins(requested).keepPx) ?: return@withContext requested

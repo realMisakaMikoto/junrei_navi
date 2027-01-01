@@ -52,6 +52,20 @@ class StreetProjectionTest {
         assertFalse(projection.accepts(turned, projection.initial(turned), turned.pixel))
     }
 
+    @Test fun onlyFlatActiveGuidanceCanIssueARotatedStreetCamera() {
+        val projection = StreetProjection()
+        for (scene in Scene.entries) for (angle in listOf(.3f, 45f, 90f, 180f, 270f, 359.8f)) {
+            val c = camera(17f, bearing = angle)
+            fun accepted(shot: CameraSnapshot) = projection.accepts(shot, projection.initial(shot), shot.pixel)
+            assertFalse(accepted(c.snapshot(scene = scene)))
+            val shot = c.snapshot(scene = scene, navigating = true)
+            val guidance = scene in setOf(Scene.WALK_FOLLOW, Scene.TRANSIT, Scene.CYCLE, Scene.DRIVE)
+            assertEquals("$scene $angle", guidance, accepted(shot))
+            assertFalse(accepted(shot.copy(camera = c.copy(position = c.position.copy(tilt = 20f)))))
+            assertFalse(accepted(shot.copy(camera = c.copy(position = c.position.copy(bearing = Float.NaN)))))
+        }
+    }
+
     @Test fun calibrationUsesMeasuredScaleAndLatitudeNotDiscoveryOffset() {
         val sample = camera(16f).snapshot()
         val scale = StreetProjection()

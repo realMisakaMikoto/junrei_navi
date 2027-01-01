@@ -78,12 +78,15 @@ internal data class BusinessCamera(val position: DiscoveryCameraPosition, val la
             points.maxOf { it.longitude }, points.maxOf { it.latitude }).takeIf { it.valid }
     }
 
-    fun snapshot(selected: PilgrimagePoint? = null, following: GeoPoint? = null, scene: Scene = Scene.SAMPLE): CameraSnapshot {
+    fun snapshot(
+        selected: PilgrimagePoint? = null, following: GeoPoint? = null, scene: Scene = Scene.SAMPLE,
+        navigating: Boolean = false,
+    ): CameraSnapshot {
         require(flat)
         val shot = selected?.takeIf { layout.content.contains(project(it.coordinate)) }
         val anchor = following ?: shot?.coordinate ?: position.center
         val metresPerPx = 1.0 / (anchor.toWorld().worldLength(1.0) * scale)
-        return CameraSnapshot(this, anchor, if (following == null) shot?.id else null, project(anchor), metresPerPx, scene)
+        return CameraSnapshot(this, anchor, if (following == null) shot?.id else null, project(anchor), metresPerPx, scene, navigating)
     }
 }
 
@@ -94,7 +97,16 @@ internal data class CameraSnapshot(
     val pixel: ScreenPoint,
     val metresPerPixel: Double,
     val scene: Scene = Scene.SAMPLE,
+    val navigating: Boolean = false,
 ) {
+    /** Navigation owns the rotation, including the bearing held while the user pans.
+     * A browser gesture, a saved preview or a tilted camera cannot opt into this. */
+    val canTurnStreet get() = navigating && when (scene) {
+        Scene.WALK_FOLLOW, Scene.CYCLE, Scene.DRIVE, Scene.TRANSIT -> true
+        else -> false
+    }
+    val streetPoseSupported get() = camera.flat && (camera.position.bearing == 0f || canTurnStreet)
+
     /** Hand off the last measured pixel and local scale without changing the business camera. */
     fun observedBy(source: Alignment) = copy(
         pixel = ScreenPoint(pixel.x - source.dx, pixel.y - source.dy),

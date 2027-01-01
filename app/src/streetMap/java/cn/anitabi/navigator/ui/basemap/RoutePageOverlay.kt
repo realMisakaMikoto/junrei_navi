@@ -51,7 +51,12 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
         }
         icons = bitmaps
         progress = part
+        refreshNative()
         owner?.deck?.invalidate()
+    }
+
+    fun refreshNative() {
+        owner?.deck?.displayedRouteLines?.update(drawing, progress)
     }
 
     fun updateUser(next: RouteUser?) {
@@ -60,11 +65,10 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
     }
 
     override fun draw(canvas: Canvas, view: MapLease, camera: BusinessCamera, surface: SampleSurface) {
-        baiduLinesDrawn = 0
-        val native = view.engine == Engine.MAINLAND && surface is BaiduStreetSurface &&
-            owner?.deck?.owner === view && surface.hasVisibleTiles(view)
+        val native = owner?.deck?.takeIf { it.owner === view }?.displayedRouteLines
+        baiduLinesDrawn = native?.count ?: 0
         fun drawStroke(stroke: RouteStroke) {
-            if (stroke.requiresBaiduTiles && !native) return
+            if (stroke.requiresBaiduTiles && native?.useCanvas != true) return
             line(canvas, stroke, surface)
         }
         user?.let { brush.halo(canvas, it.point, it.accuracyMeters, it.haloColor, surface) }

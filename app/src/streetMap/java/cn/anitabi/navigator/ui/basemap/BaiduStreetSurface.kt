@@ -36,7 +36,7 @@ internal fun ReviewedTrial.initialZoom(snapshot: CameraSnapshot): Float {
     check(rights.enabled && rights.consent == true && rights.channelAllowed && rights.keyBound &&
         rights.requestsBounded && rights.online && !rights.hasMaps && rights.sdkAvailable &&
         snapshot.scene != Scene.PICK_EMPTY && snapshot.scene in rights.scenes)
-    check(snapshot.camera.position.bearing == 0f && snapshot.camera.flat)
+    check(snapshot.streetPoseSupported)
     val zoom = projection.initial(snapshot)
     check(zoom.isFinite() && permits(snapshot, zoom, snapshot.pixel))
     return zoom
@@ -88,11 +88,13 @@ internal class BaiduStreetSurface(
     }
 
     private fun status(snapshot: CameraSnapshot, zoom: Float, at: ScreenPoint): MapStatus {
-        check(snapshot.camera.position.bearing == 0f && snapshot.camera.position.tilt == 0f)
+        check(snapshot.streetPoseSupported)
         check(zoom.isFinite() && trial.permits(snapshot, zoom, at))
         return MapStatus.Builder().target(display(snapshot.anchor).value)
             .targetScreen(Point(at.x.roundToInt(), at.y.roundToInt())).zoom(zoom)
-            .rotate(0f).overlook(0f).build()
+            // An eastward bearing turns the ground counterclockwise. The SDK stores
+            // whole degrees. Verify the echo and four projected controls after dispatch.
+            .rotate(snapshot.camera.position.bearing.roundToInt().mod(360).toFloat()).overlook(0f).build()
     }
 
     private var anchor = initial.pixel
@@ -103,6 +105,9 @@ internal class BaiduStreetSurface(
         .zoomGesturesEnabled(false).overlookingGesturesEnabled(false)
         .scaleControlEnabled(false).zoomControlsEnabled(false).logoPosition(LogoPosition.logoPostionleftTop))
     private val map = view.map
+    val routeLines = if (art.page is RoutePageOverlay) {
+        BaiduRouteLines(map, initial.camera.layout.density) { display(it).value }
+    } else null
     private var removeSample: (() -> Unit)? = null
     private var current: Frame? = null
     private var snapshot = initial
@@ -198,6 +203,7 @@ internal class BaiduStreetSurface(
                     if (valid) finish()
                     else if (failed != null && failed == current) {
                         lastAligned = null
+                        routeLines?.clear()
                         events.failed(failed, Reason.TILES)
                     }
                 }
@@ -310,7 +316,8 @@ internal class BaiduStreetSurface(
         val layout = snapshot.camera.layout
         return (if (view.width != layout.width || view.height != layout.height) 1 else 0) or
             (if (abs(actual.zoom - requested.zoom) >= .02f) 2 else 0) or
-            (if (abs(actual.overlook) >= .1f || abs(actual.rotate) >= .1f) 4 else 0) or
+            (if (abs(actual.overlook) >= .1f || !actual.rotate.isFinite() ||
+                abs((actual.rotate - requested.rotate + 540f).mod(360f) - 180f) >= .1f) 4 else 0) or
             (if (actual.target == null || abs(actual.target.latitude - requested.target.latitude) >= .00001 ||
                 abs(actual.target.longitude - requested.target.longitude) >= .00001) 8 else 0)
     }
@@ -331,6 +338,7 @@ internal class BaiduStreetSurface(
         map.setOnMapTileLoadedCallback(null)
         map.setOnMapRenderCallbadk(null)
         map.setOnMapRenderValidDataListener(null)
+        routeLines?.clear()
         map.clear()
         controls.clear()
         removeSample?.invoke()

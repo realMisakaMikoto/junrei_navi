@@ -67,6 +67,18 @@ class PageCamerasTest {
         assertEquals(overview, updates.offer(camera, overview, pending = true))
     }
 
+    @Test fun aContinuousCompassDoesNotRestartAnInFlightHandoff() {
+        val camera = BusinessCamera(SampleScene.shanghai, layout, 1)
+        val updates = FollowUpdates()
+        for (angle in 1..90) {
+            assertNull(updates.offer(camera, camera.position.copy(bearing = angle.toFloat()), pending = true))
+        }
+        assertEquals(camera.position.copy(bearing = 90f), updates.take())
+        assertNull(updates.take())
+        val east = camera.position.copy(bearing = 90f)
+        assertEquals(east, updates.offer(camera, east, pending = false))
+    }
+
     @Test fun asymmetricCardAndRotationPreserveTheFollowAnchor() {
         val camera = BusinessCamera(DiscoveryCameraPosition(here, 17f, 90f), layout, 22)
         val follow = camera.snapshot(SampleScene.stop, here, Scene.WALK_FOLLOW)

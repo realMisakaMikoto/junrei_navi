@@ -132,8 +132,7 @@ internal class SampleController(
                 onMovedByUser()
             }
             val turn = when (settings?.scene) {
-                // A two-finger pinch usually has a few degrees of incidental twist. The live
-                // trial is north-up until both SDKs' rotation conventions have been measured.
+                // Ignore incidental twist. Only the guidance camera turns a live street map.
                 Scene.SAMPLE, Scene.DISCOVERY -> if (live) 0f else rotation
                 else -> 0f
             }
@@ -395,8 +394,8 @@ internal class SampleController(
                 onPosition(position)
             }
             val snapshot = camera.snapshot(config.anchor, camera.position.center.takeIf { config.followLeg != null },
-                config.scene)
-            val access = access(config, camera)
+                config.scene, navigating = config.navigating)
+            val access = access(config, snapshot)
             val request = ViewRequest(snapshot, coverage, access, interaction = Interaction(
                 touching = touching, animating = flight, cardMoving = config.cardMoving, forceGlobal = requireGlobal,
             ))
@@ -424,7 +423,7 @@ internal class SampleController(
         }
     }
 
-    private fun access(config: SampleSettings, camera: BusinessCamera): Access {
+    private fun access(config: SampleSettings, snapshot: CameraSnapshot): Access {
         // "Online" and "keyBound" are fake prerequisites for the in-memory simulator only.
         val base = if (trial == null) Access(
             scenes = setOf(config.scene), globalAllowed = true, online = true, channelAllowed = true,
@@ -435,7 +434,7 @@ internal class SampleController(
                 deck.context.checkSelfPermission(android.Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
             current.copy(
                 keyBound = BuildConfig.BAIDU_API_KEY_CONFIGURED && current.keyBound,
-                sdkAvailable = current.sdkAvailable && camera.position.bearing == 0f && watcher != null,
+                sdkAvailable = current.sdkAvailable && snapshot.streetPoseSupported && watcher != null,
                 online = online,
                 globalAllowed = hasMaps != null && current.globalAllowed && trial.globalRights.permits(
                     hasToken = trial.globalToken != null, hasMaps = hasMaps == true, online = online,

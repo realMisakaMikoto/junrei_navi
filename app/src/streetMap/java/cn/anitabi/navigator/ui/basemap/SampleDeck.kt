@@ -45,6 +45,12 @@ internal class SampleDeck(
     val verifiedStreet get() = current?.let { lease ->
         (surfaces[lease] as? BaiduStreetSurface)?.let { it.hasTilesFor(lease) && it.stillPermitted() }
     } == true
+    // Never hand a route to a candidate, to the global view, or to a retired surface.
+    val displayedRouteLines: BaiduRouteLines? get() {
+        val lease = current ?: return null
+        val street = surfaces[lease] as? BaiduStreetSurface ?: return null
+        return street.routeLines?.takeIf { street.hasVisibleTiles(lease) }
+    }
     val nativeFrames = NativeFrames()
     val copyright get() = surfaces[current]?.copyright
     val approval get() = surfaces[current]?.approval
@@ -220,6 +226,7 @@ internal class SampleDeck(
             isEnabled = true
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
+        (art.page as? RoutePageOverlay)?.refreshNative()
         invalidate()
     }
 

@@ -241,8 +241,26 @@ jobs:
           grep -E "mResumedActivity|topResumedActivity" smoke-output/activities.txt | grep -q "cn.anitabi.navigator"
           adb exec-out screencap -p > smoke-output/home.png
           for attempt in $(seq 1 30); do
-            timeout 30 adb shell uiautomator dump /sdcard/window.xml || true
-            adb pull /sdcard/window.xml smoke-output/window.xml || true
+            if ! timeout 30 adb shell uiautomator dump /sdcard/window.xml ||
+               ! adb pull /sdcard/window.xml smoke-output/window.xml; then
+              sleep 1
+              continue
+            fi
+            # The API 26 image can put a system Messages crash dialog over our activity at boot.
+            # Close only that dialog, then require a fresh dump and the normal app crash checks.
+            if [[ "${{ matrix.device.label }}" == android-8-api-26 ]] &&
+               grep -q 'text="Messages has stopped"' smoke-output/window.xml; then
+              python3 - <<'PY'
+          import re, subprocess, xml.etree.ElementTree as ET
+          root = ET.parse("smoke-output/window.xml")
+          title = root.find(".//node[@package='android'][@resource-id='android:id/alertTitle']")
+          close = root.find(".//node[@package='android'][@resource-id='android:id/aerr_close'][@text='Close app']")
+          if title is not None and title.get("text") == "Messages has stopped" and close is not None:
+              left, top, right, bottom = map(int, re.findall(r"\d+", close.attrib["bounds"]))
+              print("Closing API 26 Messages dialog")
+              subprocess.run(["adb", "shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2)], check=True)
+          PY
+            fi
             if grep -q "初次使用设置" smoke-output/window.xml; then
               break
             fi

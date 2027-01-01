@@ -218,8 +218,10 @@ internal class SwitchCoordinator(
     /** A restored city may open directly on a cold street texture. Count a first
      * frame only after presentation, even if an earlier mount was superseded.
      * Subsequent handoffs need a permitted old map to extend the deadline. */
+    private val allowsSlowRender get() = request?.snapshot?.let { it.scene == Scene.DISCOVERY || it.canTurnStreet } == true
+
     private fun canWaitFor(frame: Frame) = frame == candidate && frame.correction == 0 &&
-        request?.snapshot?.scene == Scene.DISCOVERY && now() - started < mountTimeout &&
+        allowsSlowRender && now() - started < mountTimeout &&
         (!hasPresented || (active != null && request?.access?.concurrentViewsAllowed == true))
 
     fun streetLaidOut(frame: Frame) {
@@ -236,7 +238,7 @@ internal class SwitchCoordinator(
         if (canWaitFor(frame)) {
             mountTimeout = STREET_RENDER_LIMIT_MS
         } else if (frame == active && waitingForFrame && frame.correction == 0 &&
-            request?.snapshot?.scene == Scene.DISCOVERY && now() - appliedAt < TIMEOUT_MS) {
+            allowsSlowRender && now() - appliedAt < TIMEOUT_MS) {
             activeTimeout = STREET_RENDER_LIMIT_MS
         }
     }

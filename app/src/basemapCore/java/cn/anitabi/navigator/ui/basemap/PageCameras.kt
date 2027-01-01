@@ -51,7 +51,9 @@ internal class FollowUpdates {
         queued = null
         val current = camera.position
         if (current == target) return null
-        if (!pending || current.zoom != target.zoom || current.bearing != target.bearing ||
+        // A compass can publish continuously while a texture boots. Keep only the latest
+        // nearby heading and check its rotated footprint when it actually gets dispatched.
+        if (!pending || current.zoom != target.zoom ||
             current.tilt != target.tilt || !camera.layout.content.contains(camera.project(target.center))) return target
         queued = target
         return null

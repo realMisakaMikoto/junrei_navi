@@ -150,6 +150,21 @@ class CoverageTest {
         assertEquals(focus.y, limit.project(point).y, .05f)
     }
 
+    @Test fun aZoomAtAStableHeadingStillStopsBeforeAnExcludedArea() = runBlocking {
+        val area = cover(land)
+        val focus = ScreenPoint(351f, 711f)
+        for (bearing in listOf(45f, 90f, 270f, 359f)) {
+            val from = camera(13f, 1, GeoPoint(6.0, 6.0), bearing = bearing)
+            val target = from.move(focus, focus, -9f)
+            val result = area.limitZoomOut(from, target, MainlandCoverage::margins)
+            assertTrue(result.position.zoom > target.position.zoom)
+            assertEquals(bearing, result.position.bearing)
+            assertEquals(Coverage.INSIDE, area.check(result, from).keep)
+            val rotating = target.copy(position = target.position.copy(bearing = 35f))
+            assertSame(rotating, area.limitZoomOut(from, rotating, MainlandCoverage::margins))
+        }
+    }
+
     @Test fun zoomLimitCannotTrapAPanOrKeepAnUnverifiedOrResizedMap() = runBlocking {
         val area = cover(land)
         val from = camera(14f, 1, GeoPoint(6.0, 6.0))

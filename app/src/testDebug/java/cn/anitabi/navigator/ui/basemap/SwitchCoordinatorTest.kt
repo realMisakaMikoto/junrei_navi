@@ -584,7 +584,27 @@ class SwitchCoordinatorTest {
         return requireNotNull(page.candidate)
     }
 
-    @Test fun routeAndSampleTimeoutsStayAtThreeSecondsDespiteProgress() {
+    @Test fun coldGuidanceMapCanWaitForARealRenderAndKeepsTheLatestHeading() {
+        val shot = next()
+        val camera = shot.snapshot.camera
+        val turned = camera.copy(position = camera.position.copy(bearing = 90f))
+        page.submit(shot.copy(snapshot = turned.snapshot(scene = Scene.WALK_FOLLOW, navigating = true)))
+        advance(200)
+        val cold = requireNotNull(page.candidate)
+        advance(1_000)
+        page.streetLaidOut(cold)
+        advance(2_000)
+        assertNull(host.input)
+        page.awaitingRender(cold)
+        advance(3_000)
+        assertEquals(4_000L, page.remainingMs)
+        assertFalse(page.selectable)
+        finish()
+        assertEquals(90f, host.commands.last().second.camera.position.bearing)
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+    }
+
+    @Test fun previewAndSampleTimeoutsStayAtThreeSecondsDespiteProgress() {
         overview()
         val request = next()
         page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.WALK_PREVIEW)))
