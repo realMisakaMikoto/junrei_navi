@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.pressBack
 import androidx.test.espresso.matcher.RootMatchers
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
@@ -80,6 +81,11 @@ internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
  */
 internal fun pressBackInDialog() {
     onView(isRoot()).inRoot(RootMatchers.isDialog()).perform(pressBack())
+}
+
+/** As for [pressBackInDialog], target the new window even while it is gaining focus. */
+internal fun closeKeyboardInDialog() {
+    onView(isRoot()).inRoot(RootMatchers.isDialog()).perform(closeSoftKeyboard())
 }
 
 /** A phone on which nothing can show a web page. */

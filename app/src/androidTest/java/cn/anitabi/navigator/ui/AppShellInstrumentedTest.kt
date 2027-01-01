@@ -244,7 +244,7 @@ class AppShellInstrumentedTest {
 
             openJournalAction("安排多日")
             composeRule.onNodeWithText("已选 1 个地点", substring = true).assertIsDisplayed()
-            Espresso.pressBack()
+            pressBackInDialog()
             openJournalAction("离线准备")
             composeRule.onNodeWithText("以 ${SyntheticDiscoveryFixture.FIRST_POINT_NAME} 为中心", substring = true).assertIsDisplayed()
         }
