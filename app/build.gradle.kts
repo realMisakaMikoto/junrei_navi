@@ -87,26 +87,10 @@ val liveBasemap = providers.gradleProperty("ANITABI_BASEMAP_LIVE").orNull == "tr
 val offlineBasemap = providers.gradleProperty("ANITABI_BASEMAP_LAB").orNull == "true"
 require(!liveBasemap || !offlineBasemap) { "Build the two isolated packages in separate invocations" }
 val basemapLab = liveBasemap || offlineBasemap
-// The installed app never takes its key or approvals from an isolated device build.
-val streetMaps = providers.gradleProperty("ANITABI_STREET_MAPS").orNull == "true"
-require(!streetMaps || !(basemapLab || discoveryMeasurement || discoveryProfiling || draftRecoveryFixture)) {
-    "Build installed street maps separately from the lab and measurement fixtures"
-}
-val streetScope = streetMaps && providers.gradleProperty("ANITABI_STREET_REVIEW").orNull == "mainland-v1"
-val streetBounded = streetMaps && providers.gradleProperty("ANITABI_STREET_BILLING").orNull in
-    setOf("overseas-blocked", "zero-charge-cap")
 val labType = if (liveBasemap) "basemapLive" else "basemap"
 val labSuffix = labType.replaceFirstChar(Char::uppercase)
 // The live trial has a smaller scope than the simulator. Neither is a production feature flag.
 val labScenes = listOf("WALK_PREVIEW", "WALK_FOLLOW", "DISCOVERY", "CYCLE", "DRIVE", "TRANSIT")
-val streetScenes = if (streetMaps) {
-    providers.gradleProperty("ANITABI_STREET_SCENES").orNull?.split(',')
-        ?.map(String::trim)?.filter(String::isNotEmpty)?.distinct() ?: labScenes
-} else emptyList()
-require(!streetMaps || streetScenes.isNotEmpty() && labScenes.containsAll(streetScenes)) {
-    "Specify the installed map scenes to enable, or build without the street module"
-}
-val appStreets = streetScope && streetBounded && baiduApiKey.isNotEmpty()
 val allowedLabScenes = if (liveBasemap) labScenes.take(3) else labScenes
 val enabledLabScenes = if (basemapLab) {
     providers.gradleProperty("ANITABI_BASEMAP_SCENES").orNull?.split(',')
@@ -118,12 +102,7 @@ require(allowedLabScenes.containsAll(enabledLabScenes)) { "Unrecognized basemap 
 val trialScope = liveBasemap && providers.gradleProperty("ANITABI_BASEMAP_REVIEW").orNull == "mainland-v1"
 val costBounded = liveBasemap && providers.gradleProperty("ANITABI_BASEMAP_BILLING").orNull in
     setOf("overseas-blocked", "zero-charge-cap")
-// The field APK has the installed app's pages and services but owns only the device-test identity.
-val fieldTest = providers.gradleProperty("ANITABI_FIELD_TEST").orNull == "true"
-require(!fieldTest || (streetScope && streetBounded && !signInternalTestApks && backendBaseUrl == productionBackendBaseUrl)) {
-    "Field tests need reviewed installed street maps, the standard backend and the debug certificate"
-}
-val labKey = if (trialScope && costBounded || fieldTest) (
+val labKey = if (trialScope && costBounded) (
     signingValue("ANITABI_BAIDU_DEVICE_TEST_KEY") ?: localProperties.getProperty("ANITABI_BAIDU_DEVICE_TEST_KEY")
         // Windows Notepad can append .txt when saving the independent device key. Read only that key.
         ?: rootProject.file("local.properties.txt").takeIf { it.isFile }?.reader(Charsets.UTF_8)?.use { file ->
@@ -132,13 +111,9 @@ val labKey = if (trialScope && costBounded || fieldTest) (
         }
     ).orEmpty().trim() else ""
 require(labKey.isEmpty() || Regex("[0-9A-Za-z]{16,64}").matches(labKey)) { "Invalid basemap test Android AK" }
-require(!(basemapLab || fieldTest) || labKey.isEmpty() || labKey != baiduApiKey) { "Do not reuse the main package AK in the lab" }
+require(!basemapLab || labKey.isEmpty() || labKey != baiduApiKey) { "Do not reuse the main package AK in the lab" }
 require(!basemapLab || !(signInternalTestApks || discoveryMeasurement || discoveryProfiling || draftRecoveryFixture)) {
     "The isolated basemap lab requires the local debug certificate and separate sample"
-}
-if (fieldTest) {
-    require(labKey.isNotBlank() && mapboxPublicToken.isNotBlank()) { "Field tests need the test AK and public map token" }
-    require(file("src/main/assets/approved_regions/territory_regions_v1.json").isFile) { "Missing territory data" }
 }
 // Debug builds are signed with another key, so a release can never replace them; they check for
 // updates only when asked in Settings, unless this is set for a local test of the automatic path.
@@ -169,8 +144,8 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 49
-        versionName = "0.6.17"
+        versionCode = 50
+        versionName = "0.6.18"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
@@ -180,13 +155,6 @@ android {
         buildConfigField("boolean", "DISCOVERY_MEASUREMENT", "false")
         buildConfigField("boolean", "AUTO_UPDATE", autoUpdateInRelease.toString())
         buildConfigField("boolean", "BAIDU_API_KEY_CONFIGURED", baiduApiKey.isNotEmpty().toString())
-        buildConfigField("boolean", "APP_STREETS", appStreets.toString())
-        buildConfigField("String", "BASEMAP_SCENES", "\"${streetScenes.joinToString(",")}\"")
-        buildConfigField("boolean", "ONLINE_STREETS", streetMaps.toString())
-        if (streetMaps) {
-            buildConfigField("boolean", "TRIAL_SCOPE", streetScope.toString())
-            buildConfigField("boolean", "TRIAL_COST_BOUNDED", streetBounded.toString())
-        }
         manifestPlaceholders["BAIDU_API_KEY"] = baiduApiKey
         manifestPlaceholders["DISCOVERY_PROFILING"] = discoveryProfiling.toString()
     }
@@ -217,8 +185,8 @@ android {
                 matchingFallbacks += "debug"
                 applicationIdSuffix = ".baidutest"
                 buildConfigField("String", "BASEMAP_SCENES", "\"${enabledLabScenes.joinToString(",")}\"")
+                buildConfigField("boolean", "ONLINE_STREETS", liveBasemap.toString())
                 if (liveBasemap) {
-                    buildConfigField("boolean", "ONLINE_STREETS", "true")
                     buildConfigField("boolean", "TRIAL_SCOPE", trialScope.toString())
                     buildConfigField("boolean", "TRIAL_COST_BOUNDED", costBounded.toString())
                 }
@@ -230,7 +198,6 @@ android {
             }
         }
         release {
-            if (streetMaps) proguardFiles("street-maps.pro")
             buildConfigField("boolean", "DISCOVERY_MEASUREMENT", discoveryMeasurement.toString())
             isMinifyEnabled = true
             isShrinkResources = true
@@ -239,20 +206,6 @@ android {
                 "proguard-rules.pro",
             )
             signingConfig = signingConfigs.findByName("release")
-        }
-        if (fieldTest) {
-            create("fieldTest") {
-                initWith(getByName("release"))
-                matchingFallbacks += "release"
-                ndk.abiFilters += "arm64-v8a"
-                versionNameSuffix = "-r8"
-                applicationIdSuffix = ".baidutest"
-                signingConfig = signingConfigs.getByName("debug")
-                manifestPlaceholders["BAIDU_API_KEY"] = labKey
-                buildConfigField("boolean", "BAIDU_API_KEY_CONFIGURED", "true")
-                buildConfigField("boolean", "APP_STREETS", "true")
-                buildConfigField("boolean", "AUTO_UPDATE", "false")
-            }
         }
     }
 
@@ -282,20 +235,9 @@ android {
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
     // FirebaseAnalytics requires INTERNET. The offline lab supplies a local no-op runtime.
     for (type in listOf("debug", "release")) sourceSets.getByName(type).kotlin.directories.add("src/online/java")
-    if (fieldTest) {
-        // Reuse just the no-op telemetry implementation. No lab Activity, map fixtures or location source.
-        sourceSets.getByName("fieldTest").kotlin.directories.add("src/basemap/java/cn/anitabi/navigator/telemetry")
-    }
     // Source fixtures never enter an installed build. Tests and the lab use exactly the same policy.
     sourceSets.getByName("testDebug").kotlin.directories.add("src/basemapFixtures/java")
-    if (streetMaps) {
-        sourceSets.getByName("main").kotlin.directories.addAll(listOf(
-            "src/basemapCore/java", "src/streetMap/java", "src/streetOnline/java", "src/streetPages/java",
-        ))
-    } else {
-        sourceSets.getByName("main").kotlin.directories.add("src/standardMap/java")
-        sourceSets.getByName("testDebug").kotlin.directories.add("src/basemapCore/java")
-    }
+    sourceSets.getByName("testDebug").kotlin.directories.add("src/basemapCore/java")
     if (basemapLab) {
         testBuildType = labType
         testOptions.unitTests.isIncludeAndroidResources = true
@@ -318,11 +260,6 @@ android {
 }
 
 // There is no Firebase application for the isolated package. Its manifest removes the init provider too.
-if (fieldTest) {
-    tasks.matching {
-        it.name == "processFieldTestGoogleServices" || it.name.startsWith("uploadCrashlytics")
-    }.configureEach { enabled = false }
-}
 if (basemapLab) {
     tasks.matching {
         it.name == "process${labSuffix}GoogleServices" ||
@@ -344,14 +281,10 @@ gradle.taskGraph.whenReady {
     val requestsReleaseArtifact = allTasks.any { task ->
         task.project == project && task.name in setOf("assembleRelease", "bundleRelease", "packageRelease")
     }
-    require(!fieldTest || !requestsReleaseArtifact) { "Build the device test and a release separately" }
     if (requestsReleaseArtifact && !releaseSigningReady) {
         throw GradleException(
             "Release signing is not configured. Keep the keystore outside the workspace and set ANITABI_* values.",
         )
-    }
-    if (requestsReleaseArtifact && streetMaps && !appStreets) {
-        throw GradleException("A street map release requires separate service scope, cost controls and an Android key")
     }
     if (requestsReleaseArtifact && baiduApiKey.isEmpty()) {
         throw GradleException("Release builds require a signature-bound ANITABI_BAIDU_API_KEY.")
@@ -406,13 +339,12 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.4.0")
     implementation("com.baidu.lbsyun:BaiduMapSDK_Search:9.0.4")
     implementation("com.baidu.lbsyun:BaiduMapSDK_Location:9.7.0")
-    if (basemapLab || streetMaps) {
-        val target = if (streetMaps) "implementation" else "${labType}Implementation"
+    if (basemapLab) {
+        // Never link the renderer into Debug or Release, even with legacy Gradle flags.
+        val target = "${labType}Implementation"
         add(target, "com.baidu.lbsyun:BaiduMapSDK_Map:9.0.4")
         add(target, "com.baidu.lbsyun:BaiduMapSDK_Util:9.0.4")
         add(target, "org.locationtech.jts:jts-core:1.20.0")
-    }
-    if (basemapLab) {
         add("${labType}Implementation", composeBom)
         add("${labType}Implementation", "androidx.compose.ui:ui-test-manifest")
         add("test${labSuffix}Implementation", "org.robolectric:robolectric:4.17")

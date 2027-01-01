@@ -32,7 +32,6 @@ internal fun mapSourceLinks(center: GeoPoint?, nativeZoom: Double?): List<Pair<S
         "#/${center.longitude}/${center.latitude}/$nativeZoom" else ""
     return MapSources + listOfNotNull(
         if (target.isNotEmpty()) "Improve this map · 改进地图" to "https://apps.mapbox.com/feedback/$target" else null,
-        "百度地图开放平台" to "https://lbsyun.baidu.com/",
         "MapLibre" to "https://maplibre.org/",
     ) + PlaceSources
 }
@@ -42,8 +41,7 @@ internal fun MapCredits(
     mapbox: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
-    baidu: Boolean = false,
-    approval: String? = null,
+    customCredit: String? = null,
 ) {
     val logoHeight = with(LocalDensity.current) { maxOf(18.dp, 30.toDp()) }
     Row(
@@ -52,13 +50,13 @@ internal fun MapCredits(
             .testTag("map-credits").padding(horizontal = 6.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (mapbox && !baidu) {
+        if (mapbox && customCredit == null) {
             Image(painterResource(R.drawable.mapbox_logo_black), contentDescription = "Mapbox",
                 modifier = Modifier.height(logoHeight).width(logoHeight * (800f / 180f)))
             Spacer(Modifier.width(6.dp))
         }
         val text = when {
-            baidu -> listOfNotNull("百度地图", approval?.takeIf(String::isNotBlank)).joinToString(" · ")
+            customCredit != null -> customCredit
             mapbox -> "© Mapbox · © OpenStreetMap\n改进地图"
             else -> "OpenFreeMap · © OpenMapTiles\n© OpenStreetMap"
         }

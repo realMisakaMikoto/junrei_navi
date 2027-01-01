@@ -38,4 +38,4 @@ internal fun interface RouteMapHost {
     fun render(page: RoutePage, modifier: Modifier): RouteView?
 }
 
-internal val LocalRouteMapHost = staticCompositionLocalOf<RouteMapHost> { cn.anitabi.navigator.ui.basemap.appRouteMaps }
+internal val LocalRouteMapHost = staticCompositionLocalOf<RouteMapHost> { MapLibreRouteHost }

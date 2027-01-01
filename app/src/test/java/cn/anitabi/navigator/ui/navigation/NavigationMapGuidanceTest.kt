@@ -7,7 +7,9 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.model.NavigationState
+import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.MapGuidance
@@ -21,21 +23,22 @@ import org.junit.Test
 /** What the buttons on the map ask of it. */
 class NavigationMapGuidanceTest {
     @Test
-    fun baiduLegsStayLevelAndFollowTheUsersOrientation() {
-        val baidu = plan.legs.first().copy(provider = cn.anitabi.navigator.core.model.MapProvider.BAIDU)
-        val mixed = plan.copy(legs = listOf(baidu, plan.legs.last()))
-        assertTrue(mixed.needsFlatStreetCamera(0, installed = true))
-        assertFalse(mixed.needsFlatStreetCamera(0, installed = false))
-        assertFalse(mixed.needsFlatStreetCamera(1, installed = true))
-        assertFalse(mixed.needsFlatStreetCamera(2, installed = true))
-        val legacy = mixed.copy(legs = listOf(plan.legs.first().copy(source = "Baidu transit")))
-        assertTrue(legacy.needsFlatStreetCamera(0, installed = true))
-        val state = onTheWay.copy(plan = mixed)
-        assertTrue(canTurnMap(mixed, state, NavigationKind.ROAD, java.time.Instant.EPOCH))
-        for (up in listOf(false, true)) {
-            val follow = mapGuidance(mixed, state, NavigationKind.ROAD, GuidanceView.FOLLOW, up)
-            assertEquals(up, follow.framing.isHeadingUp)
-            assertEquals(0.0, follow.framing.tilt, 0.0)
+    fun baiduLegsUseTheSameCameraAsOtherRoutes() {
+        val leg = plan.legs.first()
+        for (mode in listOf(TravelMode.WALK, TravelMode.BIKE, TravelMode.DRIVE)) {
+            val original = plan.copy(mode = mode)
+            val ordinary = onTheWay.copy(plan = original)
+            for (first in listOf(leg.copy(provider = MapProvider.BAIDU), leg.copy(source = "Baidu transit"))) {
+                val mixed = original.copy(legs = listOf(first, plan.legs.last()))
+                val state = ordinary.copy(plan = mixed)
+                assertTrue(canTurnMap(mixed, state, NavigationKind.ROAD, java.time.Instant.EPOCH))
+                for (up in listOf(false, true)) {
+                    val follow = mapGuidance(mixed, state, NavigationKind.ROAD, GuidanceView.FOLLOW, up)
+                    val reference = mapGuidance(original, ordinary, NavigationKind.ROAD, GuidanceView.FOLLOW, up)
+                    assertEquals(reference.framing, follow.framing)
+                    assertEquals(up, follow.framing.isHeadingUp)
+                }
+            }
         }
     }
 

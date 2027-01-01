@@ -158,7 +158,7 @@ class LocationCheckScreenTest {
         composeRule.runOnIdle { assertEquals(1, left) }
     }
 
-    @Test fun streetsCanBeDeclinedEnabledAndRevokedWithoutChangingLocationOrRouting() {
+    @Test fun routeAndLocationStayIndependentWithoutABasemapChoice() {
         val controller = TelemetryConsentController(SilentConsentStore(), SilentTelemetryRuntime())
         var enabled by mutableStateOf(false)
         val decisions = mutableListOf<Boolean>()
@@ -166,30 +166,26 @@ class LocationCheckScreenTest {
             AnitabiTheme {
                 SettingsScreen(
                     onBack = {}, telemetryConsentController = controller,
-                    baiduStreetEnabled = enabled,
-                    onBaiduStreetChange = { value -> decisions += value; enabled = value; true },
-                    baiduRouteEnabled = true, onBaiduRouteChange = { error("unrelated route consent") },
+                    baiduRouteEnabled = enabled,
+                    onBaiduRouteChange = { value -> decisions += value; enabled = value; true },
                     baiduLocationEnabled = false, onBaiduLocationChange = { error("unrelated location consent") },
                 )
             }
         }
-        val title = "在中国大陆范围内自动使用百度地图"
-        fun toggle() {
-            composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(title))
-            composeRule.letButtonsSettle()
-            composeRule.onNodeWithText(title).performClick()
-            composeRule.letButtonsSettle()
-        }
-        toggle()
-        composeRule.onNodeWithTag("baidu-street-consent").assertIsDisplayed()
-        composeRule.onNodeWithText("整幅地图和必要的边距", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("不用").performClick()
-        composeRule.runOnIdle { assertEquals(emptyList<Boolean>(), decisions) }
-        toggle()
-        composeRule.onNodeWithText("同意使用").performClick()
+        val title = "使用百度规划国内路线"
+        composeRule.onNodeWithTag(TestTags.SETTINGS_CONTENT).performScrollToNode(hasText(title))
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithText("在中国大陆范围内自动使用百度地图").assertDoesNotExist()
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.letButtonsSettle()
+        composeRule.onNodeWithTag("baidu-route-consent").assertIsDisplayed()
+        composeRule.onNodeWithTag("baidu-street-consent").assertDoesNotExist()
+        composeRule.onNodeWithText("同意并规划").performClick()
+        composeRule.letButtonsSettle()
         composeRule.runOnIdle { assertEquals(listOf(true), decisions) }
-        toggle()
+        composeRule.onNodeWithText(title).performClick()
         composeRule.runOnIdle { assertEquals(listOf(true, false), decisions) }
+        composeRule.onNodeWithText(SettingsCopy.BAIDU_LOCATION).performScrollTo().assertIsDisplayed()
     }
 
     @Test

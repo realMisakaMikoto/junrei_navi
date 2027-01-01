@@ -6,6 +6,8 @@
 
 免费无广告，无需注册。需要 Android 8.0 及以上版本和 OpenGL ES 3.0。
 
+> [v0.6.18（待发布）](docs/RELEASE_NOTES_v0.6.18.md) 将移除百度底图，保留国内算路、定位和地点搜索。
+
 ## 📸 界面一览
 
 <p align="center">

@@ -56,8 +56,6 @@ fun SettingsScreen(
     onBaiduLocationChange: (Boolean) -> Boolean = { true },
     baiduRouteEnabled: Boolean? = null,
     onBaiduRouteChange: (Boolean) -> Boolean = { true },
-    baiduStreetEnabled: Boolean? = null,
-    onBaiduStreetChange: (Boolean) -> Boolean = { true },
     routeSource: RouteSource = RouteSource.OFFICIAL,
     onRouteService: () -> Unit = {},
 ) {
@@ -105,8 +103,7 @@ fun SettingsScreen(
                 )
             }
 
-            PrivacySection(telemetryConsentController, baiduLocationEnabled, onBaiduLocationChange,
-                baiduRouteEnabled, onBaiduRouteChange, baiduStreetEnabled, onBaiduStreetChange)
+            PrivacySection(telemetryConsentController, baiduLocationEnabled, onBaiduLocationChange, baiduRouteEnabled, onBaiduRouteChange)
 
             NavigationSection(onLocationCheck = { locationCheckOpen = true })
 
@@ -128,10 +125,7 @@ private fun PrivacySection(
     onBaiduChange: (Boolean) -> Boolean,
     routeEnabled: Boolean?,
     onRouteChange: (Boolean) -> Boolean,
-    streetEnabled: Boolean?,
-    onStreetChange: (Boolean) -> Boolean,
 ) {
-    var askStreet by rememberSaveable { mutableStateOf(false) }
     var askRoute by rememberSaveable { mutableStateOf(false) }
     var askLocation by rememberSaveable { mutableStateOf(false) }
     var telemetry by remember(controller) { mutableStateOf(controller.currentConsent()) }
@@ -146,19 +140,12 @@ private fun PrivacySection(
             isKept = controller.setCrashlyticsConsent(enabled)
             telemetry = controller.currentConsent()
         })
-        if (streetEnabled != null) SwitchRow("在中国大陆范围内自动使用百度地图", streetEnabled, { enabled ->
-            if (enabled) askStreet = true else isKept = onStreetChange(false)
-        })
         if (routeEnabled != null) SwitchRow("使用百度规划国内路线", routeEnabled, { enabled ->
             if (enabled) askRoute = true else isKept = onRouteChange(false)
         })
         if (baiduEnabled != null) SwitchRow(SettingsCopy.BAIDU_LOCATION, baiduEnabled, { enabled ->
             if (enabled) askLocation = true else isKept = onBaiduChange(false)
         })
-    }
-    if (askStreet && streetEnabled != null) cn.anitabi.navigator.ui.baidu.BaiduStreetQuestion { agree ->
-        askStreet = false
-        if (agree) isKept = onStreetChange(true)
     }
     if (askRoute) cn.anitabi.navigator.ui.baidu.BaiduRouteQuestion { agree ->
         askRoute = false

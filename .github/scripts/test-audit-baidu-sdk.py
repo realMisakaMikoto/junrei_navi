@@ -121,9 +121,8 @@ class AuditTests(unittest.TestCase):
                 audit.verify(DEBUG, audit.REQUIRED | {entry}, "debug")
 
     def test_page_hosts_and_switches_never_ship_in_ordinary_apks(self):
-        for name in ("RoutePages", "DiscoveryPages", "PageControls"):
+        for name in ("RoutePages", "DiscoveryPages", "PageControls", "AppMapsKt", "BaiduStreetSurface", "DeviceTrial"):
             descriptor = f"Lcn/anitabi/navigator/ui/basemap/{name};"
-            self.assertIn(descriptor, audit.MAP_CLASSES)
             for manifest, variant in ((MANIFEST, "release"), (DEBUG, "debug")):
                 with self.assertRaises(ValueError):
                     audit.verify(manifest, audit.REQUIRED | {descriptor}, variant)
@@ -144,9 +143,17 @@ class AuditTests(unittest.TestCase):
     def test_map_library_limited_to_lab_and_covers_every_base_abi(self):
         base = [f"lib/{abi}/libBaiduMapSDK_base_v9_0_0.so" for abi in ("arm64-v8a", "x86_64")]
         maps = [name.replace("_base_", "_map_") for name in base]
-        audit.verify_libraries(base, False)
+        installed = base + [f"lib/{abi}/{lib}" for abi in ("arm64-v8a", "x86_64")
+                            for lib in ("libmaplibre.so", "liblocSDK8b.so")]
+        audit.verify_libraries(installed, False)
+        for missing in installed:
+            with self.assertRaises(ValueError):
+                audit.verify_libraries([name for name in installed if name != missing], False)
+        with self.assertRaises(ValueError):
+            audit.verify_libraries(installed, False, require_region=True)
+        audit.verify_libraries(installed + [audit.REGION], False, require_region=True)
         audit.verify_libraries(base + maps, True)
-        for files, lab in (([], True), (base + maps, False), (base + maps[:1], True), (base, True)):
+        for files, lab in (([], True), (installed + maps, False), (base + maps[:1], True), (base, True)):
             with self.assertRaises(ValueError):
                 audit.verify_libraries(files, lab)
 
@@ -174,7 +181,7 @@ class AuditTests(unittest.TestCase):
     def test_synthetic_lab_must_not_include_the_routing_asset(self):
         base = ["lib/arm64-v8a/libBaiduMapSDK_base_9.so"]
         data = ["assets/approved_regions/territory_regions_v1.json"]
-        audit.verify_libraries(base + data, False)
+        audit.verify_libraries(base + data + ["lib/arm64-v8a/libmaplibre.so", "lib/arm64-v8a/liblocSDK8b.so"], False)
         with self.assertRaises(ValueError):
             audit.verify_libraries(base + ["lib/arm64-v8a/libBaiduMapSDK_map_9.so"] + data, True)
 

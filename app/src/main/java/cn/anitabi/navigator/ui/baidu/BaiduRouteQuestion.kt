@@ -40,25 +40,6 @@ internal fun BaiduRouteQuestion(answer: (Boolean) -> Unit) = InkDialog(
 )
 
 @Composable
-internal fun BaiduStreetQuestion(answer: (Boolean) -> Unit) = InkDialog(
-    onDismissRequest = { answer(false) },
-    title = { Text("自动显示中国大陆的百度地图吗") },
-    text = {
-        BaiduConsentDetails(
-            "浏览、预览路线或导航时，只要整幅地图和必要的边距都在中国大陆范围内，就会自动使用百度地图。" +
-                "缩小后仍符合条件，也会继续使用。已下载的离线地图优先。" +
-                "百度地图 SDK 将接收浏览范围和必要的设备、网络信息，并在本机缓存地图。" +
-                "只授权底图，无需定位。算路和网络定位需分别同意。百度路线仅在百度底图上显示。" +
-                "随时可在设置的隐私选项中关闭。",
-        )
-    },
-    confirmButton = { DialogAction("同意使用", { answer(true) }, primary = true) },
-    dismissButton = { DialogAction("不用", { answer(false) }) },
-    modifier = Modifier.testTag("baidu-street-consent"),
-    dismissOnClickOutside = false,
-)
-
-@Composable
 internal fun BaiduConsentDetails(message: String) {
     Column {
         Text(message)
