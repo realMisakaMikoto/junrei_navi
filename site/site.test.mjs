@@ -49,7 +49,8 @@ test('the website and README both link to the current Android release', async ()
   const content = JSON.parse(await read('content.json'));
   const readme = await read('../README.md');
   const app = (await read('../app/build.gradle.kts')).match(/versionName\s*=\s*"([\d.]+)"/)?.[1];
-  const stable = readme.match(/\[v(\d+\.\d+\.\d+)\]\([^)]+\)（当前版本）/)?.[1];
+  const download = readme.match(/\[下载 APK（v(\d+\.\d+\.\d+)）\]\(([^)]+)\)/);
+  const stable = download?.[1];
   assert.ok(app && stable);
   const releases = content['link.source'] + '/releases';
   const file = 'anitabi-v' + stable + '.apk';
@@ -57,7 +58,8 @@ test('the website and README both link to the current Android release', async ()
   assert.equal(content['link.download'], 'https://afunnypersonlol0.site/junrei_navi/updates/' + file);
   assert.equal(content['release.file'], file);
   assert.equal(content['hero.version'], 'v' + stable);
-  assert.ok(readme.includes('[v' + stable + '](' + releases + '/tag/v' + stable + ')（当前版本）[直接下载 APK](' + content['link.download'] + ')'));
+  assert.equal(download[2], content['link.download']);
+  assert.ok(readme.includes('[GitHub 下载](' + releases + ')'));
   const docs = content['link.source'] + '/blob/v' + stable + '/';
   assert.equal(content['link.privacy'], docs + 'PRIVACY.md');
   assert.equal(content['link.places'], docs + 'docs/PLACE_GUIDE.md');
