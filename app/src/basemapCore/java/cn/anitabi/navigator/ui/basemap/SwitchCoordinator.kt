@@ -62,7 +62,7 @@ internal class SwitchCoordinator(
     private var decision: Decision? = null
     private var stableSince = 0L
     private var started = 0L
-    private var hasMounted = false
+    private var hasPresented = false
     private var mountTimeout = TIMEOUT_MS
     private var handoff: CameraSnapshot? = null
     private var ready: Alignment? = null
@@ -70,6 +70,7 @@ internal class SwitchCoordinator(
     private var sourcePose: Alignment? = null
     private var measuredSnapshot: CameraSnapshot? = null
     private var appliedAt = 0L
+    private var activeTimeout = TIMEOUT_MS
     private var confirmed: Frame? = null
     private var pressed: Frame? = null
     // The first global texture may still be loading when the card finishes measuring. Keep the
@@ -113,7 +114,7 @@ internal class SwitchCoordinator(
         (holdingPrevious || it != active?.view?.engine) && cooling(it) == null
     } == true
     val idleRemainingMs get() = (IDLE_MS - (now() - stableSince)).coerceAtLeast(0L)
-    val remainingMs get() = if (candidate == null) (TIMEOUT_MS - (now() - appliedAt)).coerceAtLeast(0L)
+    val remainingMs get() = if (candidate == null) (activeTimeout - (now() - appliedAt)).coerceAtLeast(0L)
         else (mountTimeout - (now() - started)).coerceAtLeast(0L)
     fun accepts(frame: Frame) = selectable && frame == active
 
@@ -208,18 +209,36 @@ internal class SwitchCoordinator(
             measured = null
             active = frame
             appliedAt = now()
+            activeTimeout = TIMEOUT_MS
             safely(frame) { host.apply(frame, next.snapshot) }
         }
         tick()
     }
 
-    /** An authorized old map is still visible and the candidate drew the requested
-     * camera, but its finish callback can lag. This signal is never frame proof and
-     * cannot reset the original start time or extend an empty screen. */
+    /** A restored city may open directly on a cold street texture. Count a first
+     * frame only after presentation, even if an earlier mount was superseded.
+     * Subsequent handoffs need a permitted old map to extend the deadline. */
+    private fun canWaitFor(frame: Frame) = frame == candidate && frame.correction == 0 &&
+        request?.snapshot?.scene == Scene.DISCOVERY && now() - started < mountTimeout &&
+        (!hasPresented || (active != null && request?.access?.concurrentViewsAllowed == true))
+
+    fun streetLaidOut(frame: Frame) {
+        if (frame.view.engine == Engine.MAINLAND && canWaitFor(frame)) {
+            mountTimeout = maxOf(mountTimeout, RENDER_LIMIT_MS)
+        }
+    }
+
+    /** A map with data can take several seconds to repaint after search changes the
+     * padding. Do not evict an already visible street map while the new pose renders.
+     * Progress cannot confirm a frame, transfer input, or reset the start time. */
     fun awaitingRender(frame: Frame) {
-        if (frame != candidate || frame.correction != 0 || active == null || now() - started >= TIMEOUT_MS ||
-            request?.snapshot?.scene != Scene.DISCOVERY || request?.access?.concurrentViewsAllowed != true) return
-        mountTimeout = RENDER_LIMIT_MS
+        if (frame.view.engine != Engine.MAINLAND) return
+        if (canWaitFor(frame)) {
+            mountTimeout = STREET_RENDER_LIMIT_MS
+        } else if (frame == active && waitingForFrame && frame.correction == 0 &&
+            request?.snapshot?.scene == Scene.DISCOVERY && now() - appliedAt < TIMEOUT_MS) {
+            activeTimeout = STREET_RENDER_LIMIT_MS
+        }
     }
 
     /** An already visible global map can report a matching camera while still fetching
@@ -248,6 +267,7 @@ internal class SwitchCoordinator(
                     holdingPrevious = false
                     sourcePose = null
                     active = loading
+                    hasPresented = true
                     if (loading.view.engine == Engine.MAINLAND) {
                         retryAfter.remove(Engine.MAINLAND)
                         retriedStreet = false
@@ -268,7 +288,7 @@ internal class SwitchCoordinator(
             return
         }
         if (waitingForFrame && (sourcePose == null || cooling(Engine.MAINLAND) != null)) {
-            if (now() - appliedAt >= TIMEOUT_MS) fail(requireNotNull(active), Reason.TIMEOUT)
+            if (now() - appliedAt >= activeTimeout) fail(requireNotNull(active), Reason.TIMEOUT)
             return
         }
         var target = decision?.target ?: return
@@ -285,10 +305,14 @@ internal class SwitchCoordinator(
         val frame = frame(MapLease(target, ++serial), next)
         handoff = snapshot
         candidate = frame
-        // After a permission sheet or a background stop all textures are gone. Give the
-        // first global view its cold-start budget again. Handoffs start with three seconds.
-        mountTimeout = if (!hasMounted && target == Engine.GLOBAL) firstGlobalMs else TIMEOUT_MS
-        hasMounted = true
+        // The previous global texture is gone after a background stop or a street
+        // handoff. Leaving a held street view needs a cold global texture too.
+        mountTimeout = when {
+            target != Engine.GLOBAL -> TIMEOUT_MS
+            !hasPresented -> firstGlobalMs
+            holdingPrevious && next.snapshot.scene == Scene.DISCOVERY -> COLD_GLOBAL_MS
+            else -> TIMEOUT_MS
+        }
         started = now()
         reason = Reason.LOADING
         safely(frame) { host.mount(frame, snapshot) }
@@ -348,7 +372,7 @@ internal class SwitchCoordinator(
         unplacedGlobal?.let { host.release(it.view) }
         unplacedGlobal = null
         dropActive()
-        hasMounted = false
+        hasPresented = false
         reason = Reason.BACKGROUND
     }
 
@@ -396,6 +420,7 @@ internal class SwitchCoordinator(
         const val IDLE_MS = 200L
         const val TIMEOUT_MS = 3_000L
         const val RENDER_LIMIT_MS = 6_000L
+        const val STREET_RENDER_LIMIT_MS = 10_000L
         const val COLD_GLOBAL_MS = 10_000L
         const val COOLDOWN_MS = 30_000L
     }

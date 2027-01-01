@@ -89,7 +89,8 @@ class LivePagesInstrumentedTest {
                 val f = h.deck.nativeFrames
                 val line = "LIVE stage=${h.scene} engine=${stat.engine} reason=${stat.reason} ready=${stat.ready}" +
                     " ms=${stat.elapsed} auth=${stat.auth} views=${h.deck.mounted}/${h.deck.released}" +
-                    " gaps=${h.deck.drawsWithoutMap} loaded=${f.loaded} tile=${f.tile} render=${f.rendered} draw=${f.drawn} match=${f.matched}" +
+                    " gaps=${h.deck.drawsWithoutMap} first=${f.firstFrame} tried=${h.deck.streetMounts} released=${f.released}" +
+                    " loaded=${f.loaded} tile=${f.tile} render=${f.rendered} draw=${f.drawn} match=${f.matched}" +
                     " loadMs=${f.loadMs} tileMs=${f.tileMs} renderMs=${f.renderMs} mismatch=${f.mismatch}" +
                     " correction=${f.corrected} anchorDp=${f.lastAlignment?.anchorDp} scale=${f.lastAlignment?.scaleError}"
                 InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
@@ -329,7 +330,17 @@ class LivePagesInstrumentedTest {
         }
         locate()
         val original = rule.runOnIdle { host.deck.owner to host.deck.mounted }
-        repeat(3) {
+        val repeats = if (InstrumentationRegistry.getArguments().getString("locateRepeats") == "12") 12 else 3
+        fun memory(index: Int) {
+            if (repeats != 12 || index % 4 != 0) return
+            val line = "LIVE stage=locate count=$index nativeKiB=${android.os.Debug.getNativeHeapAllocatedSize() / 1024}" +
+                " pssKiB=${android.os.Debug.getPss()}"
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+                putString("stream", "\n$line\n")
+            })
+        }
+        memory(0)
+        repeat(repeats) { index ->
             val at = rule.runOnIdle {
                 val origin = IntArray(2).also(host.deck::getLocationOnScreen)
                 Offset(origin[0] + host.deck.width * .42f, origin[1] + host.deck.height * .43f)
@@ -343,6 +354,7 @@ class LivePagesInstrumentedTest {
                 assertSame(original.first, host.deck.owner)
                 assertEquals(original.second, host.deck.mounted)
             }
+            memory(index + 1)
         }
         val issued = rule.runOnIdle { host.deck.nativeFrames.issued }
         click("go-下北泽")

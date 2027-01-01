@@ -126,7 +126,10 @@ internal fun usesOfficialOrigin(baseUrl: String): Boolean {
 internal fun officialTokenProvider(
     context: Context,
     agent: UserAgentInterceptor,
-    existingAccount: () -> Boolean = { FirebaseAuth.getInstance().currentUser != null },
+    // The separate field package has no legacy Firebase users or registered Firebase app.
+    existingAccount: () -> Boolean = {
+        context.packageName != "cn.anitabi.navigator.baidutest" && FirebaseAuth.getInstance().currentUser != null
+    },
     sdk: () -> IdTokenProvider = { FirebaseAnonymousTokenProvider() },
     preferences: String = "official_session",
     connections: ConnectionPool = ConnectionPool(),

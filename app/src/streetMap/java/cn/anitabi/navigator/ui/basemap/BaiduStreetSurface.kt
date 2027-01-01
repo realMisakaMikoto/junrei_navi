@@ -110,9 +110,15 @@ internal class BaiduStreetSurface(
     private var installed = false
     private var destroyed = false
     @Volatile private var validData: Boolean? = null
-    private var verified: Frame? = null
-    fun hasTilesFor(view: MapLease): Boolean =
-        !destroyed && validData != false && verified?.view === view && verified == current
+    // Moving the camera does not replace the texture underneath the route. Keep
+    // its last successful proof until invalid data, a failed alignment or disposal.
+    private var lastAligned: Frame? = null
+
+    /** Only for drawing on the committed view. Never authorizes input, a query or a handoff. */
+    fun hasVisibleTiles(lease: MapLease): Boolean =
+        !destroyed && validData != false && current?.view === lease && lastAligned?.view === lease
+
+    fun hasTilesFor(lease: MapLease): Boolean = hasVisibleTiles(lease) && lastAligned == current
     private var firstTile = false
     @Volatile private var issued: Frame? = null
     @Volatile private var rendered: Frame? = null
@@ -191,7 +197,7 @@ internal class BaiduStreetSurface(
                     if (destroyed) return@post
                     if (valid) finish()
                     else if (failed != null && failed == current) {
-                        verified = null
+                        lastAligned = null
                         events.failed(failed, Reason.TILES)
                     }
                 }
@@ -212,7 +218,6 @@ internal class BaiduStreetSurface(
 
     override fun apply(frame: Frame, snapshot: CameraSnapshot, correction: Alignment?) {
         cancelRead()
-        verified = null
         if (correction == null) {
             anchor = snapshot.pixel
             zoom = trial.initialZoom(snapshot)
@@ -226,7 +231,11 @@ internal class BaiduStreetSurface(
         issued = null
         rendered = null
         this.snapshot = snapshot
-        if (loaded) send()
+        if (loaded) send() else view.doOnLayout {
+            val size = snapshot.camera.layout
+            if (current == frame && it.isAttachedToWindow && it.width == size.width && it.height == size.height &&
+                stillPermitted()) events.streetLaidOut(frame)
+        }
     }
 
     private fun send() {
@@ -242,6 +251,7 @@ internal class BaiduStreetSurface(
             map.setMapStatus(MapStatusUpdateFactory.newMapStatus(requested))
             issued = frame
             stats.issued++
+            finish()
         }
     }
 
@@ -250,8 +260,12 @@ internal class BaiduStreetSurface(
      * command. Neither onMapLoaded nor a bare render callback proves that tiles are present. */
     private fun finish(previous: Alignment? = null, rechecking: Boolean = false) {
         val frame = issued ?: return
-        if (pendingRead != null || rendered != frame || current != frame || destroyed ||
-            !loaded || !installed) return
+        if (current != frame || destroyed || !loaded || !installed || validData == false ||
+            (!firstTile && validData != true)) return
+        // On a slow texture, loaded data may arrive seconds before even the first
+        // draw. This only reports progress. All frame checks below are still required.
+        events.awaitingRender(frame)
+        if (pendingRead != null || rendered != frame) return
         val actual = map.mapStatus ?: return
         if (!trial.permits(snapshot, zoom, anchor)) return
         stats.mismatch = mismatch(actual)
@@ -259,13 +273,7 @@ internal class BaiduStreetSurface(
             rendered = null
             return
         }
-        if (validData == false || (!firstTile && validData != true)) return
-        if (!renderFinished) {
-            // At this point a post-command DrawFrame and a matching live status agree.
-            // Tiles alone, or a MapLoaded callback alone, never buy extra time.
-            events.awaitingRender(frame)
-            return
-        }
+        if (!renderFinished || validData == false) return
         val measurement = snapshot.measure(::project)
         stats.lastAlignment = measurement
         if (!trial.projection.usableReading(snapshot, zoom, anchor, measurement, previous)) {
@@ -288,7 +296,7 @@ internal class BaiduStreetSurface(
         }
         issued = null
         stats.matched++
-        verified = frame.takeIf { measurement?.acceptable == true }
+        lastAligned = frame.takeIf { measurement?.acceptable == true }
         measurement?.let { trial.projection.observe(snapshot, actual.zoom, it) }
         events.rendered(frame, RenderProof(true, true, true, true, true, measurement))
     }
@@ -314,8 +322,7 @@ internal class BaiduStreetSurface(
         if (destroyed) return
         destroyed = true
         cancelRead()
-        stats.released++
-        verified = null
+        lastAligned = null
         issued = null
         current = null
         map.setOnMapLoadedCallback(null)
@@ -330,5 +337,6 @@ internal class BaiduStreetSurface(
         removeSample = null
         view.onPause()
         view.onDestroy()
+        stats.released++
     }
 }

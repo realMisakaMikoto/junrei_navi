@@ -206,7 +206,7 @@ internal class SampleDeck(
         val surface = requireNotNull(surfaces[view])
         check(previous == current)
         if (view.engine == Engine.MAINLAND && trial != null) {
-            check(surface is BaiduStreetSurface && surface.stillPermitted())
+            check(surface is BaiduStreetSurface && surface.hasTilesFor(view) && surface.stillPermitted())
         }
         surfaces[previous]?.view?.apply {
             isEnabled = false

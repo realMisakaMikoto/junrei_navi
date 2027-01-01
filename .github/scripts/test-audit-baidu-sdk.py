@@ -45,6 +45,25 @@ class AuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.verify(source, classes, role)
 
+    def test_field_package_keeps_the_real_app_and_must_never_pass_as_a_release_or_map_lab(self):
+        main = '<activity android:name="cn.anitabi.navigator.MainActivity"/>'
+        nav = '<service android:name="cn.anitabi.navigator.navigation.NavigationService"/>'
+        network = "".join(f'<uses-permission android:name="android.permission.{name}"/>' for name in
+                          ("INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"))
+        xml = MANIFEST.replace("cn.anitabi.navigator", "cn.anitabi.navigator.baidutest")
+        xml = xml.replace("<application>", network + "<application>" + main + nav)
+        classes = audit.REQUIRED | audit.APP_MAPS
+        audit.verify(xml, classes, "fieldTest")
+        for wrong in set(audit.VARIANTS) - {"fieldTest"}:
+            with self.assertRaises(ValueError):
+                audit.verify(xml, classes, wrong)
+        provider = '<provider android:name="com.google.firebase.provider.FirebaseInitProvider"/>'
+        for broken in (xml.replace(".baidutest", ""), xml.replace(main, ""), xml.replace(nav, ""),
+                       xml.replace("ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION"),
+                       xml.replace(nav, nav + provider), xml.replace(KEY, "")):
+            with self.assertRaises(ValueError):
+                audit.verify(broken, classes, "fieldTest")
+
     def test_installed_streets_need_native_sdk_and_one_reviewed_region_in_release(self):
         base = ["lib/arm64-v8a/libBaiduMapSDK_base_v9.so"]
         maps = base + ["lib/arm64-v8a/libBaiduMapSDK_map_v9.so"]

@@ -282,7 +282,8 @@ internal fun NavigationBackground(
             val content = remember(plan, completed) { tripMapContent(plan, completed) }
             RouteMap(
                 content = content,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(map.creditAreas.mapOrigin),
+                creditObstacles = map.creditAreas.onMap(),
                 padding = padding,
                 guidance = mapGuidance(plan, state, kind, map.view, isHeadingUp, map.overviewRequest, rememberNow(), map.controlInsets),
                 onMovedByUser = map::movedByUser,

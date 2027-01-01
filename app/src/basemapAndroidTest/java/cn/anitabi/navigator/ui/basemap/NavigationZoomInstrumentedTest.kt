@@ -17,6 +17,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.MapProvider
 import cn.anitabi.navigator.core.navigation.RouteLine
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.map.GuidanceView
 import cn.anitabi.navigator.ui.map.LocalMapStyleJson
 import cn.anitabi.navigator.ui.map.LocalRouteMapHost
@@ -203,6 +204,51 @@ class NavigationZoomInstrumentedTest {
             assertSame(host, controls.current)
             assertEquals(0, (host.overlay as RoutePageOverlay).baiduLinesDrawn)
         }
+    }
+
+    @Test fun dragAndRecenterKeepBaiduRouteOnEveryCommittedStreetDraw() {
+        open(coastal = true)
+        val host = ready(Engine.MAINLAND) { it > 15f }
+        val layer = host.overlay as RoutePageOverlay
+        var frames = 0
+        var missing = 0
+        var moving = 0
+        val original = rule.runOnIdle { requireNotNull(host.deck.owner) }
+        val start = rule.runOnIdle {
+            val origin = IntArray(2).also(host.deck::getLocationOnScreen)
+            layer.onRouteDraw = { lease, lines ->
+                frames++
+                if (!host.status.ready) moving++
+                if (lease !== original || (lines > 0) != isLiveMap) missing++
+            }
+            Offset(origin[0] + host.deck.width * .40f, origin[1] + host.deck.height * .42f)
+        }
+        try {
+            val delta = Offset(110f, 72f)
+            repeat(2) {
+                NativeTouch.drag(start, start + delta, steps = 20)
+                ready(Engine.MAINLAND) { it > 15f }
+                rule.runOnIdle { assertEquals(GuidanceView.FREE, map.view) }
+                NativeTouch.drag(start + delta, start, steps = 20)
+                ready(Engine.MAINLAND) { it > 15f }
+            }
+            rule.runOnIdle { map.showUser() }
+            ready(Engine.MAINLAND) { it > 15f }
+            rule.runOnIdle {
+                assertSame(original, host.deck.owner)
+                assertEquals(GuidanceView.FOLLOW, map.view)
+                assertEquals(0, state.value.progress?.legIndex)
+                assertEquals(1, host.deck.count)
+            }
+        } finally {
+            rule.runOnUiThread { layer.onRouteDraw = null }
+            val summary = "NAV_ZOOM dragFrames=$frames moving=$moving incorrect=$missing live=$isLiveMap"
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+                putString("stream", "\n$summary\n")
+            })
+        }
+        assertTrue("Must include intermediate frames", moving > 0)
+        assertEquals("Route disappeared during a pan or appeared without native tiles", 0, missing)
     }
 
     @Test fun startingOnBaiduAndPinchingAtTheCoastNeverSendsTheMixedViewport() {

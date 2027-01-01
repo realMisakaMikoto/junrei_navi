@@ -255,6 +255,7 @@ class LiveSwitchInstrumentedTest {
                     " firstTiles=${page.deck.nativeFrames.tile} renderFinished=${page.deck.nativeFrames.rendered}")
                 assertEquals(0, page.deck.count)
                 assertEquals(page.deck.mounted, page.deck.released)
+                assertEquals(page.deck.streetMounts, page.deck.nativeFrames.released)
                 assertEquals(0, missing)
             }
         }

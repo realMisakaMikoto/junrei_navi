@@ -53,6 +53,7 @@ import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.MapPill
 import cn.anitabi.navigator.ui.design.Motion
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.ui.discovery.map.ScreenRect
 import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
 import cn.anitabi.navigator.ui.navigation.TripPaints
 import org.maplibre.android.gestures.MoveGestureDetector
@@ -192,6 +193,7 @@ internal fun RouteMap(
     onStopTap: ((List<String>) -> Unit)? = null,
     selectedStopId: String? = null,
     keepAboveCard: Boolean = false,
+    creditObstacles: List<ScreenRect> = emptyList(),
     stopOverlay: (@Composable BoxScope.(StopProjection) -> Unit)? = null,
 ) {
     if (content == null) {
@@ -209,7 +211,7 @@ internal fun RouteMap(
     val location = if (guidance != null) rememberLocationGlide(guidance.location) else remember { mutableStateOf(null) }
     val heading = if (guidance != null) rememberUserHeading(guidance) else remember { mutableStateOf(null) }
     val page = RoutePage(content, guidance, room, padding, last, stopOverlay != null, selectedStopId, location, heading,
-        { viewport = it }, onMoved, onBearing)
+        { viewport = it }, onMoved, onBearing, creditObstacles)
 
     Box(modifier) {
         val view = LocalRouteMapHost.current.render(page, Modifier.fillMaxSize().onFingers(onTouch, onMoved))

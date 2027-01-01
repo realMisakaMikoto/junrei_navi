@@ -78,7 +78,8 @@ internal class GlobalSurface(
     private val start = MapView.OnWillStartRenderingFrameListener { rendering = applied }
     private val finish = MapView.OnDidFinishRenderingFrameListener { complete, _, _ ->
         val frame = rendering
-        if (frame != null && frame == command && frame == applied && loaded && !destroyed && (complete || sampled != frame)) {
+        if (frame != null && frame == command && frame == applied && loaded && !destroyed &&
+            (complete || view.isEnabled && sampled != frame)) {
             val pos = map?.cameraPosition
             val layout = snapshot.camera.layout
             if (pos != null && matches(pos) && view.width == layout.width && view.height == layout.height) {
@@ -88,7 +89,7 @@ internal class GlobalSurface(
                     events.rendered(frame, RenderProof(true, true, true, true, true, measurement))
                 } else if (measurement?.acceptable == true) {
                     sampled = frame
-                    if (view.isEnabled) events.globalPose(frame, measurement) else events.awaitingRender(frame)
+                    events.globalPose(frame, measurement)
                 }
             }
         }

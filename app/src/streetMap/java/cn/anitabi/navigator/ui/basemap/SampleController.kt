@@ -488,6 +488,7 @@ internal class SampleController(
         }
     }
 
+    override fun streetLaidOut(frame: Frame) = page.streetLaidOut(frame)
     override fun awaitingRender(frame: Frame) = page.awaitingRender(frame)
 
     override fun globalPose(frame: Frame, alignment: Alignment?) {

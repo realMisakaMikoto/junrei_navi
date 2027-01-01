@@ -23,6 +23,7 @@ internal interface SampleSurface {
 internal interface SurfaceEvents {
     fun globalCamera(frame: Frame, position: cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition)
     fun globalPose(frame: Frame, alignment: Alignment?)
+    fun streetLaidOut(frame: Frame)
     fun awaitingRender(frame: Frame)
     fun rendered(frame: Frame, proof: RenderProof)
     fun failed(frame: Frame, cause: Reason = Reason.FAILED)

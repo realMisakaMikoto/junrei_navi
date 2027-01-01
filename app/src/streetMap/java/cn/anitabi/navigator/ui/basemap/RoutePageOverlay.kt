@@ -26,6 +26,8 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
     private var progress = RouteProgress()
     private var user: RouteUser? = null
     var owner: SampleController? = null
+    /** Device tests count overlay draws, including those between touch down and camera idle. */
+    var onRouteDraw: ((MapLease, Int) -> Unit)? = null
     var baiduLinesDrawn = 0
         private set
     override var revision by mutableLongStateOf(0L)
@@ -60,7 +62,7 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
     override fun draw(canvas: Canvas, view: MapLease, camera: BusinessCamera, surface: SampleSurface) {
         baiduLinesDrawn = 0
         val native = view.engine == Engine.MAINLAND && surface is BaiduStreetSurface &&
-            owner?.deck?.owner === view && surface.hasTilesFor(view)
+            owner?.deck?.owner === view && surface.hasVisibleTiles(view)
         fun drawStroke(stroke: RouteStroke) {
             if (stroke.requiresBaiduTiles && !native) return
             line(canvas, stroke, surface)
@@ -78,6 +80,7 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
             }
         }
         user?.let { brush.user(canvas, it, camera, surface) }
+        onRouteDraw?.invoke(view, baiduLinesDrawn)
     }
 
     private fun line(canvas: Canvas, stroke: RouteStroke, surface: SampleSurface) {

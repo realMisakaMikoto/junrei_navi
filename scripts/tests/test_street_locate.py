@@ -36,6 +36,15 @@ class StreetLocateTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 CHECK.locate_button(xml(content))
 
+    def test_test_signed_entry_does_not_count_as_the_release(self):
+        activity = "  ACTIVITY cn.anitabi.navigator.baidutest/cn.anitabi.navigator.MainActivity\n"
+        dump = activity + "    com.baidu.mapapi.map.TextureMapView{aa01 V.E...... ...}\n"
+        self.assertEqual("aa01", CHECK.street_view(dump, CHECK.FIELD))
+        with self.assertRaises(RuntimeError):
+            CHECK.street_view(dump)
+        with self.assertRaises(RuntimeError):
+            CHECK.street_view(dump.replace(".baidutest", ""), CHECK.FIELD)
+
     def test_a_passive_or_replaced_view_cannot_pass_as_the_original(self):
         activity = "  ACTIVITY cn.anitabi.navigator/.MainActivity\n"
         street = "    com.baidu.mapapi.map.TextureMapView{abc123 V.E...... ...}\n"

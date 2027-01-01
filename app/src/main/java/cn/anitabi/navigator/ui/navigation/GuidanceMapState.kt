@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import cn.anitabi.navigator.ui.home.MapControlAreas
 import cn.anitabi.navigator.ui.map.GuidanceView
 import kotlinx.coroutines.delay
 
@@ -31,6 +32,7 @@ internal class GuidanceMapState(
     var view by mutableStateOf(view)
         private set
     var bearing by mutableFloatStateOf(0f)
+    val creditAreas = MapControlAreas()
     var controlInsets by mutableStateOf(DpSize(MapToolMinimum.width, 0.dp))
     var selectedStops by mutableStateOf(emptyList<String>())
 

@@ -40,7 +40,7 @@ NAV_CLASSES = {
     "Lcom/baidu/navisdk/adapter/BaiduNaviManagerFactory;",
 }
 GPS = {"android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"}
-STREET_BUILDS = ("streetRelease", "streetDebug")
+STREET_BUILDS = ("streetRelease", "streetDebug", "fieldTest")
 VARIANTS = ("release", "debug", "basemap", "basemapLive") + STREET_BUILDS
 LIVE_GATE = "Lcn/anitabi/navigator/ui/basemap/DeviceTrial;"
 APP_MAPS = (MAP_CLASSES - {LAB_ACTIVITY}) | {LIVE_GATE, "Lcn/anitabi/navigator/ui/basemap/BaiduStreetSurface;"}
@@ -57,7 +57,7 @@ def verify(manifest, classes, variant="release"):
     live = variant == "basemapLive"
     lab = live or variant == "basemap"
     root = ET.fromstring(manifest)
-    if root.get("package") != ("cn.anitabi.navigator.baidutest" if lab else "cn.anitabi.navigator"):
+    if root.get("package") != ("cn.anitabi.navigator.baidutest" if lab or variant == "fieldTest" else "cn.anitabi.navigator"):
         raise ValueError("Android package differs from the registered app")
     app = root.find("application")
     if app is None:
@@ -65,7 +65,7 @@ def verify(manifest, classes, variant="release"):
     keys = [entry.get(ANDROID + "value", "") for entry in app.findall("meta-data")
             if entry.get(ANDROID + "name") == "com.baidu.lbsapi.API_KEY"]
     debuggable = app.get(ANDROID + "debuggable") == "true"
-    if debuggable != (variant not in ("release", "streetRelease")):
+    if debuggable != (variant not in ("release", "streetRelease", "fieldTest")):
         raise ValueError("wrong debug role")
     if len(keys) != 1 or not (re.fullmatch(r"[A-Za-z0-9]{16,64}", keys[0]) or debuggable and not keys[0]):
         raise ValueError("missing Android AK")
@@ -116,6 +116,14 @@ def verify(manifest, classes, variant="release"):
         permissions = {node.get(ANDROID + "name") for node in root if node.tag.startswith("uses-permission")}
         if not {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"} <= permissions:
             raise ValueError("missing network state checks")
+        if variant == "fieldTest":
+            def components(tag):
+                return {node.get(ANDROID + "name") for node in app.findall(tag)}
+            if ("cn.anitabi.navigator.MainActivity" not in components("activity")
+                    or "cn.anitabi.navigator.navigation.NavigationService" not in components("service")
+                    or not GPS <= permissions or "android.permission.ACCESS_BACKGROUND_LOCATION" in permissions
+                    or "com.google.firebase.provider.FirebaseInitProvider" in components("provider")):
+                raise ValueError("invalid field test components or permissions")
     elif any(name.startswith(LAB_PREFIXES) and name != "Lcn/anitabi/navigator/ui/basemap/AppMapsKt;"
              for name in classes):
         raise ValueError("street experiment in ordinary build")
@@ -168,7 +176,7 @@ def main():
             live = args.variant == "basemapLive"
             street = args.variant in STREET_BUILDS
             verify_libraries(apk.namelist(), args.variant in ("basemap", "basemapLive"), live, street,
-                             require_region=args.variant == "streetRelease")
+                             require_region=args.variant in ("streetRelease", "fieldTest"))
             incompatible = [name for name in apk.namelist() if re.fullmatch(r"lib/(arm64-v8a|x86_64)/[\w.-]+\.so", name)
                             and not supports_16k(apk.read(name))]
             if incompatible:

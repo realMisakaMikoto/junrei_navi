@@ -9,6 +9,7 @@ import time
 from xml.etree import ElementTree
 
 PACKAGE = "cn.anitabi.navigator"
+FIELD = PACKAGE + ".baidutest"
 # Authored Shanghai fixture. The caller supplies mock providers on the disposable AVD.
 POINTS = ("31.23500,121.48300", "31.23521,121.48308", "31.23489,121.48322")
 
@@ -24,13 +25,13 @@ def run(adb, serial, *args):
     return result.stdout.decode("utf-8", errors="replace").strip()
 
 
-def check_device(call, serial, avd, apk):
+def check_device(call, serial, avd, apk, package=PACKAGE):
     require(re.fullmatch(r"emulator-[0-9]+", serial), "Emulator only")
     require(re.fullmatch(r"junrei-weak-position-[a-z0-9-]+-37", avd), "Use a dedicated weak-position AVD")
     require(call("emu", "avd", "name").splitlines()[:1] == [avd], "Wrong AVD")
     require(call("shell", "getprop", "ro.kernel.qemu") == "1", "Not a virtual device")
     require(call("shell", "getprop", "ro.build.version.sdk") == "37", "API 37 required")
-    installed = call("shell", "pm", "path", PACKAGE)
+    installed = call("shell", "pm", "path", package)
     require(re.fullmatch(r"package:/data/app/[a-zA-Z0-9.=_/~-]+/base.apk", installed), "Check package")
     digest = hashlib.sha256()
     with apk.open("rb") as stream:
@@ -38,16 +39,16 @@ def check_device(call, serial, avd, apk):
             digest.update(part)
     actual = call("shell", "sha256sum", installed.removeprefix("package:"))
     require(actual.split()[:1] == [digest.hexdigest()], "Installed APK differs from release candidate")
-    permissions = call("shell", "dumpsys", "package", PACKAGE)
+    permissions = call("shell", "dumpsys", "package", package)
     require("android.permission.ACCESS_FINE_LOCATION: granted=true" in permissions, "Confirm location on the AVD")
     return digest.hexdigest()
 
 
-def locate_button(xml):
+def locate_button(xml, package=PACKAGE):
     start, end = xml.find("<?xml"), xml.find("</hierarchy>")
     require(0 <= start < end, "No foreground UI")
     root = ElementTree.fromstring(xml[start:end + len("</hierarchy>")])
-    nodes = [node for node in root.iter("node") if node.get("package") == PACKAGE]
+    nodes = [node for node in root.iter("node") if node.get("package") == package]
     words = [node.get("text") or node.get("content-desc", "") for node in nodes]
     require(any(s.startswith("百度地图 ·") for s in words), "Baidu attribution absent")
     require(not any(s in ("重试街道图", "重试地图切换", "重新载入地图", "Mapbox") for s in words), "Fallback visible")
@@ -59,20 +60,20 @@ def locate_button(xml):
     return (x + right) // 2, (y + bottom) // 2
 
 
-def street_view(dump):
-    require(re.search(r"(?m)^\s*ACTIVITY cn\.anitabi\.navigator/", dump), "Discovery is not foreground")
+def street_view(dump, package=PACKAGE):
+    require(re.search(r"(?m)^\s*ACTIVITY " + re.escape(package) + "/", dump), "Discovery is not foreground")
     matches = re.findall(r"(?m)^\s*com\.baidu\.mapapi\.map\.TextureMapView\{([a-f0-9]+) V\.E", dump)
     require(len(matches) == 1, "The street view lost input or disappeared")
     return matches[0]
 
 
-def exercise(call):
+def exercise(call, package=PACKAGE):
     def button():
-        return locate_button(call("exec-out", "uiautomator", "dump", "/dev/tty"))
+        return locate_button(call("exec-out", "uiautomator", "dump", "/dev/tty"), package)
 
     def current(stage):
         try:
-            return street_view(call("shell", "dumpsys", "activity", "top"))
+            return street_view(call("shell", "dumpsys", "activity", "top"), package)
         except RuntimeError as error:
             raise RuntimeError(f"{stage}: {error}") from None
 
@@ -117,13 +118,15 @@ def main():
     cli.add_argument("--avd", required=True)
     cli.add_argument("--apk", type=Path, required=True)
     cli.add_argument("--reviewed-map", action="store_true", required=True)
+    cli.add_argument("--field-test", action="store_true", help="Check the full app signed for the separate device test")
     args = cli.parse_args()
+    package = FIELD if args.field_test else PACKAGE
     def call(*parameters):
         return run(args.adb, args.serial, *parameters)
 
     try:
-        digest = check_device(call, args.serial, args.avd, args.apk)
-        count = exercise(call)
+        digest = check_device(call, args.serial, args.avd, args.apk, package)
+        count = exercise(call, package)
     except RuntimeError as error:
         raise SystemExit(str(error)) from None
     except (OSError, ElementTree.ParseError, subprocess.TimeoutExpired):
