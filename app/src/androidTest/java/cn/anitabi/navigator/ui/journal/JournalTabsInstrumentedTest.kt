@@ -134,7 +134,9 @@ class JournalTabsInstrumentedTest {
                 openBook.open(Page.View(scene))
                 openBook.open(Page.Camera(scene, null).apply { capture.replace(original) })
             }
-            ui.onNodeWithTag("save_comparison").assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            Espresso.closeSoftKeyboard()
+            ui.onNodeWithTag("save_comparison").assertIsDisplayed().assertIsEnabled().performClick()
             ui.waitUntil(10_000) { store.state.value.visits.count { it.photo != null } == index + 1 }
             ui.onNodeWithTag("journal_feedback_action").performClick()
             ui.onNodeWithContentDescription("放大实拍照片").assertExists()
@@ -200,22 +202,35 @@ class JournalTabsInstrumentedTest {
             image.recycle()
             ui.runOnIdle { openBook.open(Page.Camera(scene, null, route).apply { capture.replace(file) }) }
             ui.onNodeWithTag("visit_separate").assertIsOff()
-            ui.onNodeWithText("第 1 站 · ${scene.name}").assertIsDisplayed()
+            val title = ui.onNodeWithText("第 1 站 · ${scene.name}")
+            // On Android 8 the note field can open the IME as the dialog appears.
+            // The camera deliberately hides its header while typing.
+            Espresso.closeSoftKeyboard()
+            ui.waitUntil(5_000) { title.isDisplayed() }
+            title.assertIsDisplayed()
             ui.onNodeWithTag("save_comparison").captureFrontendReview("camera-save", nativeWindow = true)
-            ui.onNodeWithTag("save_comparison").assertIsDisplayed().performClick()
+            ui.onNodeWithTag("save_comparison").assertIsDisplayed().assertIsEnabled().performClick()
             ui.waitUntil(10_000) { store.state.value.visits.count { it.photo != null } == index + 1 }
-            ui.waitForIdle()
+            // The file is saved before the camera dialog returns to the journal.
+            ui.waitUntil(5_000) { ui.onNodeWithTag("journal_feedback_action").isDisplayed() }
         }
         val shots = store.state.value.visits.filter { it.photo != null }
+        assertEquals(2, shots.size)
         ui.onNodeWithTag("journal_history").performClick()
         ui.onNodeWithText("已到访 · 已拍 2 张", substring = true).assertIsDisplayed()
         ui.onNodeWithTag("journal_entry_${arrival.id}").assertDoesNotExist()
         ui.onNodeWithTag("journal_card").captureFrontendReview("visit-history", nativeWindow = true)
         ui.onNodeWithTag("journal_entry_${shots.first().id}").performClick()
+        val review = ui.onNodeWithTag("journal_list")
+        val choices = ui.onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("journal_list")))
         for (shot in shots) {
-            ui.onNodeWithTag("visit_member_${shot.id}").performScrollTo().performClick()
+            // Scrolling down to the original can dispose the chooser. Bring the header
+            // back first, then scroll the nested row to this exact visit.
+            review.performScrollToIndex(0)
+            choices.performScrollToKey(shot.id)
+            ui.onNodeWithTag("visit_member_${shot.id}").assertIsDisplayed().performClick().assertIsOn()
             val export = "export_${requireNotNull(shot.photo).name}"
-            ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(export))
+            review.performScrollToNode(hasTestTag(export))
             ui.onNodeWithTag(export).assertIsDisplayed()
         }
         ui.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("visit_split"))
