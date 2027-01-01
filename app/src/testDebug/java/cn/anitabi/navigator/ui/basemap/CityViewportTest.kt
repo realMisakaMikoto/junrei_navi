@@ -68,6 +68,23 @@ class CityViewportTest {
         assertNotEquals(Coverage.INSIDE, coverage.check(view(shanghai, 8f)).entry)
     }
 
+    @Test fun citySearchMayCloseTheCardWithoutMovingThePreviousBaiduCamera() = runBlocking {
+        val index = reviewed()
+        val tokyo = GeoPoint(35.68, 139.69)
+        for ((start, end) in listOf(chengdu to shanghai, shanghai to chengdu, shanghai to tokyo)) {
+            val before = view(start, 12f)
+            val room = before.layout.copy(padding = before.layout.padding.copy(bottom = 960), version = 2)
+            val after = view(end, 12f).copy(layout = room, revision = before.revision + 1)
+            val checked = index.check(after, before)
+            val decision = ViewRequest(after.snapshot(scene = Scene.DISCOVERY), checked, grants)
+                .decide(Engine.MAINLAND)
+            assertEquals(before.version, checked.permittedPrevious)
+            assertEquals(Coverage.MIXED, checked.keep)
+            assertTrue(decision.stopCurrent)
+            assertEquals(if (end == tokyo) Engine.GLOBAL else Engine.MAINLAND, decision.target)
+        }
+    }
+
     @Test fun waterOnlyOpenSeaBordersSpecialAndForeignDestinationsStayOut() = runBlocking {
         val policy = reviewed()
         for (location in listOf(GeoPoint(31.01, 122.12), GeoPoint(31.6, 122.6), GeoPoint(30.3, 123.25),

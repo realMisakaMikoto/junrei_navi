@@ -15,6 +15,8 @@ import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.copy.ImageCopy
 import cn.anitabi.navigator.ui.design.SECOND_TAP_MILLIS
+import cn.anitabi.navigator.ui.discovery.DiscoveryCity
+import cn.anitabi.navigator.ui.discovery.DiscoveryPanel
 import cn.anitabi.navigator.ui.discovery.map.NativeTouch
 import cn.anitabi.navigator.ui.journal.Book
 import cn.anitabi.navigator.ui.journal.Page
@@ -364,6 +366,55 @@ class LivePagesInstrumentedTest {
             assertEquals(gaps, host.deck.drawsWithoutMap)
             assertNull(book.app.baiduRouteConsent.agreed.value)
         }
+    }
+
+    @Test fun closingSearchKeepsTheOldViewForADomesticCityAndThenJapan() {
+        open(StudyPage.DISCOVERY)
+        val page = rule.runOnIdle { host }
+        val inland = requireNotNull(SampleScene.find("成都"))
+        rule.runOnIdle { host.place(inland) }
+        ready(Engine.MAINLAND)
+        val gaps = rule.runOnIdle { host.deck.drawsWithoutMap }
+
+        fun choose(name: String, engine: Engine) {
+            rule.runOnIdle { book.discovery.openSearch() }
+            rule.waitUntil(timeoutMillis = 10_000) {
+                rule.runOnUiThread {
+                    discovery.panel.current == DiscoveryPanel.Search && host.status.ready && !host.status.loading
+                }
+            }
+            ready(Engine.MAINLAND)
+            val issued = rule.runOnIdle {
+                val before = host.deck.nativeFrames.issued
+                val points = requireNotNull(discovery.data.snapshot).points
+                val ids = if (name == "上海") StudyData.shanghai.mapTo(mutableSetOf()) { it.id }
+                    else setOf(points.single { it.name == name }.id)
+                book.discovery.openCity(DiscoveryCity(name, ids, 1))
+                before
+            }
+            rule.waitUntil(timeoutMillis = 15_000) {
+                rule.runOnUiThread {
+                    discovery.panel.current == DiscoveryPanel.Overview && discovery.cameraCommand == null &&
+                        host.status.engine == engine && host.status.ready && !host.status.loading
+                }
+            }
+            ready(engine)
+            rule.runOnIdle {
+                assertSame(page, host)
+                assertEquals("Search must not uncover the map placeholder", gaps, host.deck.drawsWithoutMap)
+                if (engine == Engine.GLOBAL) {
+                    assertTrue(host.position.center.longitude in 138.0..139.0)
+                    assertEquals(issued, host.deck.nativeFrames.issued)
+                } else {
+                    assertTrue(host.position.center.longitude in 121.0..122.0)
+                    assertTrue(host.onVerifiedStreet)
+                }
+                assertNull(book.app.baiduRouteConsent.agreed.value)
+            }
+        }
+
+        choose("上海", Engine.MAINLAND)
+        choose("沼津", Engine.GLOBAL)
     }
 
     @Test fun discoveryHoldsSelectionAndRejectsPreviousViewportAfterJapanSearch() {

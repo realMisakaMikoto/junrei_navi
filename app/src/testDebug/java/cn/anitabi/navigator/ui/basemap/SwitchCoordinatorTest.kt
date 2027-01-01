@@ -83,6 +83,35 @@ class SwitchCoordinatorTest {
         assertEquals(request.snapshot.camera.position, host.commands.last().second.camera.position)
     }
 
+    @Test fun aSearchWhileTheCardClosesKeepsTheVerifiedViewAndInvalidatesItsClicks() {
+        street()
+        val old = requireNotNull(page.active)
+        val before = host.commands.size
+        val target = next(12f, centre = GeoPoint(35.68, 139.69), layout = 2, area = Coverage.EXCLUDED)
+        val camera = target.snapshot.camera
+        val room = camera.layout.copy(padding = camera.layout.padding.copy(bottom = 300))
+        val jump = target.copy(
+            snapshot = camera.copy(layout = room).snapshot(),
+            coverage = target.coverage.copy(keep = Coverage.MIXED, permittedPrevious = old.version),
+        )
+        page.submit(jump.copy(interaction = Interaction(cardMoving = true)), page.interrupt())
+        advance(300)
+        assertSame(old.view, host.input)
+        assertFalse(page.accepts(old))
+        assertNull(page.candidate)
+        page.submit(jump, page.interrupt())
+        advance(200)
+        val fresh = requireNotNull(page.candidate)
+        assertEquals(listOf(Engine.GLOBAL), host.commands.drop(before).map { it.first })
+        assertSame(old.view, host.input)
+        page.rendered(old, ok)
+        assertFalse(page.selectable)
+        assertEquals(fresh, page.candidate)
+        finish()
+        assertTrue(old.view in host.releases)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+    }
+
     @Test fun aVerifiedJumpNeverMovesOrReleasesTheOldSurfaceUntilTheDestinationIsReady() {
         street()
         val source = requireNotNull(page.active)
