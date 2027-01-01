@@ -1,11 +1,13 @@
 package cn.anitabi.navigator.ui.basemap
 
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -28,7 +30,7 @@ import org.junit.Test
 
 /** Public controls and in-memory artwork only. Native tiles require a separate map-purpose opt-in. */
 class LivePagesInstrumentedTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private lateinit var controls: PageControls
     private lateinit var book: Book
     private val host get() = requireNotNull(controls.current)
@@ -247,6 +249,77 @@ class LivePagesInstrumentedTest {
         rule.runOnIdle { controls.toggle(Scene.WALK_PREVIEW) }
         ready(Engine.GLOBAL)
         rule.runOnIdle { assertSame(owner, host) }
+    }
+
+    @Test fun discoveryAndJournalRetireOldSelectionsAndResumeTheirOwnViewports() {
+        open(StudyPage.DAY)
+        ready(Engine.MAINLAND)
+        val day = rule.runOnIdle { host }
+        val texture = rule.runOnIdle { requireNotNull(day.deck.streetView) }
+        val scenario = rule.activityRule.scenario
+        fun awayAndBack(page: SampleController) {
+            val at = rule.runOnIdle { page.position }
+            val gaps = rule.runOnIdle { page.deck.drawsWithoutMap }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            rule.runOnUiThread {
+                assertTrue(page.deck.streetPaused)
+                assertFalse(page.deck.performClick())
+                assertFalse(page.status.ready)
+                assertFalse(discovery.canSelectViewport)
+            }
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            ready(Engine.MAINLAND)
+            rule.runOnIdle {
+                assertSame(page, host)
+                assertSame(texture, host.deck.streetView)
+                assertEquals(at, page.position)
+                assertEquals(gaps, page.deck.drawsWithoutMap)
+                assertTrue(page.deck.isEnabled)
+            }
+        }
+        awayAndBack(day)
+        val id = rule.runOnIdle {
+            val id = (book.active as Page.Day).id
+            book.discovery.showAt(SampleScene.stop.coordinate)
+            book.back()
+            id
+        }
+        rule.waitUntil(10_000) { rule.runOnUiThread { controls.current?.scene == Scene.DISCOVERY } }
+        ready(Engine.MAINLAND)
+        rule.waitUntil(10_000) { rule.runOnUiThread { discovery.canSelectViewport } }
+        val page = rule.runOnIdle {
+            assertSame(texture, host.deck.streetView)
+            assertTrue(book.discovery.selectViewport(book.search::addSelections))
+            host
+        }
+        val chosen = rule.runOnIdle { book.search.state.value.selectedPointIds.also { assertTrue(it.isNotEmpty()) } }
+        val old = rule.runOnIdle { requireNotNull(discovery.viewportToken) }
+        awayAndBack(page)
+        rule.waitUntil(10_000) { rule.runOnUiThread { discovery.canSelectViewport } }
+        val home = rule.runOnIdle {
+            assertFalse(book.discovery.viewportCalculated(old, emptySet()))
+            val at = host.position
+            book.open(Page.Day(id))
+            at
+        }
+        rule.waitUntil(10_000) { rule.runOnUiThread { controls.current?.scene == Scene.WALK_PREVIEW } }
+        ready(Engine.MAINLAND)
+        rule.runOnIdle {
+            assertSame(texture, host.deck.streetView)
+            assertEquals(0, page.deck.count)
+            assertFalse(page.deck.performClick())
+            assertFalse(discovery.canSelectViewport)
+            assertEquals(chosen, book.search.state.value.selectedPointIds)
+            book.back()
+        }
+        rule.waitUntil(10_000) { rule.runOnUiThread { controls.current?.scene == Scene.DISCOVERY } }
+        ready(Engine.MAINLAND)
+        rule.runOnIdle {
+            assertSame(texture, host.deck.streetView)
+            assertEquals(home, host.position)
+            assertEquals(chosen, book.search.state.value.selectedPointIds)
+            assertNull(book.app.baiduRouteConsent.agreed.value)
+        }
     }
 
     @Test fun pageThemeReplacesOnlyTheOwnedSurfaceAndRestoresCamera() {

@@ -150,7 +150,7 @@ internal class DiscoveryPageOverlay(
 
     override fun tap(at: ScreenPoint, long: Boolean): Boolean {
         val page = owner ?: return false
-        if (!long && !page.status.ready) return false
+        if (!page.deck.isEnabled || !long && !page.status.ready) return false
         if (page.scene == Scene.PICK_EMPTY) {
             if (!long && page.deck.owner?.engine == Engine.GLOBAL) mapTap(at)
             return !long

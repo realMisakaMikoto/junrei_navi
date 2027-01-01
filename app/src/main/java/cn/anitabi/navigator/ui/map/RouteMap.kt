@@ -214,8 +214,10 @@ internal fun RouteMap(
         { viewport = it }, onMoved, onBearing, creditObstacles)
 
     Box(modifier) {
-        val view = LocalRouteMapHost.current.render(page, Modifier.fillMaxSize().onFingers(onTouch, onMoved))
-        if (!page.customStops && content.hasBaiduLeg && view?.baiduTiles != true && room.isOpen) {
+        val view = LocalRouteMapHost.current.render(page, Modifier.fillMaxSize().onFingers(onTouch, onMoved) {
+            page.acceptsFingers()
+        })
+        if (!page.customStops && content.hasBaiduLeg && view?.baiduTiles == false && room.isOpen) {
             Surface(
                 Modifier.align(Alignment.TopCenter).padding(padding).padding(top = Space.m),
                 shape = MaterialTheme.shapes.medium,
@@ -351,9 +353,10 @@ private fun GuidedUser(
  * The map's own word for that gets lost while the camera follows, see [MapMoves].
  */
 @Composable
-private fun Modifier.onFingers(onTouch: (Boolean) -> Unit, onSecond: () -> Unit): Modifier {
+private fun Modifier.onFingers(onTouch: (Boolean) -> Unit, onSecond: () -> Unit, accepts: () -> Boolean): Modifier {
     val touched by rememberUpdatedState(onTouch)
     val second by rememberUpdatedState(onSecond)
+    val allowed by rememberUpdatedState(accepts)
     return pointerInput(Unit) {
         var isTouched = false
         try {
@@ -362,6 +365,7 @@ private fun Modifier.onFingers(onTouch: (Boolean) -> Unit, onSecond: () -> Unit)
                     // Looked at on its way to the map, which gets it all the same.
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val fingers = event.changes.count { it.pressed }
+                    if (fingers > 0 && !allowed()) continue
                     if (isTouched != fingers > 0) {
                         isTouched = fingers > 0
                         touched(isTouched)

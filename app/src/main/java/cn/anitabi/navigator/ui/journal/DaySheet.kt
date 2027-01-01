@@ -53,7 +53,6 @@ internal fun JournalMap(
 ) {
     val journal by book.store.state.collectAsStateWithLifecycle()
     val error by book.store.error.collectAsStateWithLifecycle()
-    var detent by rememberSaveable(page.key) { mutableStateOf(PanelDetent.HALF) }
     val dayPage = page as? Page.Day
     val day = dayPage?.let { journal.day(it.id) }
     val trip = dayPage?.let { journal.journey(it.id) }
@@ -99,8 +98,10 @@ internal fun JournalMap(
         day.start?.point?.coordinate ?: dayPage.remaining.firstOrNull()?.point?.coordinate ?: trip.pickCenter(day)
             ?: ui.discovery.camera?.center
     } else null
+    var detent by rememberSaveable(day.id, dayPage.distributing) {
+        mutableStateOf(if (dayPage.distributing) PanelDetent.EXPANDED else PanelDetent.HALF)
+    }
     LaunchedEffect(day.id, dayPage.distributing) {
-        detent = if (dayPage.distributing) PanelDetent.EXPANDED else PanelDetent.HALF
         if (dayPage.distributing) book.pages.feedback = null
     }
     SheetScaffold(

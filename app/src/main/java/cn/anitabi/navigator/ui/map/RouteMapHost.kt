@@ -25,13 +25,18 @@ internal class RoutePage(
     val onBearing: (Float) -> Unit,
     val creditObstacles: List<ScreenRect>,
 ) {
+    // The outer pointer observer sees a second finger before AndroidView can reject
+    // it. A suspended deck must not cancel follow or switch the preview to free look.
+    var acceptsFingers: () -> Boolean = { true }
+
     fun movedTo(position: RoutePose, placed: Boolean) {
         onBearing(position.bearing.toFloat())
         if (placed) last.position = position
     }
 }
 
-internal class RouteView(val session: RouteMapSession, val stops: StopProjection?, val baiduTiles: Boolean = false)
+/** A null source is still being checked. Never advertise a route on an unverified map. */
+internal class RouteView(val session: RouteMapSession, val stops: StopProjection?, val baiduTiles: Boolean? = false)
 
 internal fun interface RouteMapHost {
     @Composable

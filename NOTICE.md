@@ -4,6 +4,8 @@
 
 ## 地图
 
+- v0.6.18 在同一窗口中复用已获准的百度街道图。页面分别管理视角和标记，地图暂停时手帳不主动取图。切图时保留可见来源的商标、署名和审图信息，不截取或保存底图画面。适用范围和退出条件见[隐私说明](PRIVACY.md#地图瓦片)。
+
 - 从 v0.6.14 起，正式版、独立联网和离线测试包使用百度 `BaiduMapSDK_Map:9.0.4` 与 `BaiduMapSDK_Util:9.0.4`。检索依赖为 9.0.4，定位依赖为 9.7.0。两个测试包均无定位权限。所有构建均不集成百度导航 SDK。参阅[百度 Android 地图集成说明](https://lbsyun.baidu.com/docs/android/androidsdk/guide/create-project/androidstudio)。实验不改变正式包的链接例外或分发许可。
 - 正式版与联网实验的中国大陆街道由[百度地图开放平台](https://lbsyun.baidu.com/)提供，图上保留其标志及审图信息。独立联网实验的全球图使用 [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) © [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者。百度路线只在百度地图上画线，默认使用[百度地图 SDK 的折线覆盖物](https://lbsyun.baidu.com/docs/android/androidsdk/guide/render-map/ployline)。个人测试 APK 和私有区域资产不得随源码公开。
 - v0.6.16 起，长江口与杭州湾内水的视口判断参考[国务院 1996 年 5 月 15 日公布的大陆基点 8 至 17](https://www.mfa.gov.cn/wjb_673085/zzjg_673183/bjhysws_674671/bhsmgb/200904/t20090409_9866755.shtml)。仅用于选择地图服务，处理方法与适用限制见[地图验证记录](docs/BASEMAP_LIVE.md)。

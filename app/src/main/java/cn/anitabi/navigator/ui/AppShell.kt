@@ -210,6 +210,7 @@ fun AppShell(
             openSettings = { controller.open(AppRoutes.SETTINGS) },
         )
     }
+    cn.anitabi.navigator.ui.basemap.AppMapWindow {
     CompositionLocalProvider(LocalSheetMotion provides sheetMotion, LocalBook provides book) {
     NavHost(
         navController = controller, startDestination = AppRoutes.HOME, modifier = Modifier.fillMaxSize(),
@@ -315,6 +316,7 @@ fun AppShell(
     }
     if (route == AppRoutes.HOME || book.pages.stack.firstOrNull() !in book.pages.roots) {
         BookOverlay(book, onHome = route == AppRoutes.HOME)
+    }
     }
     }
 }

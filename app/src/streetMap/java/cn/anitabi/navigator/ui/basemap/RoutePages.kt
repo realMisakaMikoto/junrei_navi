@@ -18,6 +18,7 @@ internal object RoutePages : RouteMapHost {
         val guidance = page.guidance
         val colors = routeColors()
         if (guidance?.framing?.tilt?.let { it != 0.0 } == true) {
+            LocalMapWindow.current?.let { PauseWindowMap(it) }
             // Tilt is a native MapLibre capability. Keep that camera, its gestures and native layers.
             SideEffect { controls.status = SampleStatus(Engine.GLOBAL, Reason.UNSUPPORTED) }
             return MapLibreRouteHost.render(page, modifier)
@@ -32,6 +33,7 @@ internal object RoutePages : RouteMapHost {
         val host = rememberPage(controls, overlay, initial, onPosition = { at ->
             latest.movedTo(at.routePose(), placed = true)
         }, onStatus = { overlay.changed() })
+        page.acceptsFingers = { host.deck.isEnabled }
         val session = remember(host) { RouteMapSession(PageRouteCamera(host, density.density), left) }
         SideEffect {
             overlay.owner = host
@@ -49,6 +51,7 @@ internal object RoutePages : RouteMapHost {
                 anchor = page.selectedStopId?.let { id -> page.content.stops.find { it.id == id } },
                 followLeg = following?.legIndex,
                 navigating = guidance?.navigating == true,
+                layersReady = session.isPlaced,
                 cardMoving = LocalSheetMoving.current || (!session.isPlaced && !page.room.isCardAtRest),
             )
         }
@@ -56,7 +59,7 @@ internal object RoutePages : RouteMapHost {
         val native = controls.status.engine == Engine.MAINLAND && host.deck.nativeStreet
         RouteArtwork(page, overlay, colors, native)
         PageSurface(controls, host, settings, modifier, creditObstacles = page.creditObstacles, onSize = page.onSize)
-        return RouteView(session, overlay, baiduTiles = native)
+        return RouteView(session, overlay, baiduTiles = native.takeIf { controls.status.engine != null })
     }
 }
 

@@ -90,7 +90,8 @@ internal fun HomeMap(
     LaunchedEffect(padding) { invalidate(DiscoveryViewportInvalidation.LAYOUT) }
 
     val c = LocalAppColors.current
-    Box(Modifier.fillMaxSize().background(c.surfaceMuted)) {
+    // A shared texture lives under the destination. Keep the map slot transparent while it is in use.
+    Box(Modifier.fillMaxSize().then(if (mapAvailable) Modifier else Modifier.background(c.surfaceMuted))) {
         when {
             mapAvailable -> {
                 val detached by rememberUpdatedState(actions.onMapDetached)

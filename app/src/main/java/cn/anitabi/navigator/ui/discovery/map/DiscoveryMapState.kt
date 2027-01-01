@@ -145,6 +145,7 @@ internal class DiscoveryMapSession(val map: DiscoveryMapAdapter, clock: () -> Lo
     val dots = DiscoveryDotLayer(map, clock)
     /** Bumped whenever a dot layer is added, so the sweep that retires the old one restarts. */
     var dotRevision by mutableIntStateOf(0)
+    var dotIndex by mutableStateOf<DiscoveryIndexKey?>(null)
     val markers = DiscoveryMarkerSet(map)
     private var measuredWorldPixels: Double? = null
 

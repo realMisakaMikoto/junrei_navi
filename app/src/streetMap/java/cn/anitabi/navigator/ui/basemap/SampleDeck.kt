@@ -33,7 +33,9 @@ internal class SampleDeck(
     private val trial: ReviewedTrial?,
     private val events: SurfaceEvents,
     private val global: GlobalFactory,
+    private val window: MapWindow? = null,
 ) : FrameLayout(context), MapHost {
+    private val textures get() = window ?: this
     private val surfaces = mutableMapOf<MapLease, SampleSurface>()
     private val jobs = mutableMapOf<MapLease, Job>()
     private val preparing = mutableMapOf<MapLease, Job>()
@@ -52,21 +54,63 @@ internal class SampleDeck(
         return street.routeLines?.takeIf { street.hasVisibleTiles(lease) }
     }
     val streetPaused get() = (surfaces[current] as? BaiduStreetSurface)?.paused == true
+    val streetView get() = (surfaces[current] as? BaiduStreetSurface)?.view
+    val streetCamera get() = (surfaces[current] as? BaiduStreetSurface)?.sentCamera
 
-    fun pauseNavigation(): MapLease? {
+    fun pauseStreet(): MapLease? {
         val lease = current ?: return null
         val surface = surfaces[lease] as? BaiduStreetSurface ?: return null
         preparing.remove(lease)?.cancel()
-        if (!surface.pauseNavigation(lease)) return null
-        isEnabled = false
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (!surface.paused && !surface.pauseStreet(lease)) return null
+        suspendInput()
         return lease
     }
 
+    fun suspendInput() {
+        gestures?.cancel()
+        surfaces[current]?.view?.apply {
+            isEnabled = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        isEnabled = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+
     fun restoreInput() {
-        if (isEnabled || streetPaused) return
+        if (streetPaused) return
+        val active = surfaces[current] ?: return
+        if (active is BaiduStreetSurface && !active.stillPermitted()) return
+        active.view.alpha = 1f
+        active.view.isEnabled = true
+        active.view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        if (isEnabled) return
         isEnabled = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
+    /** Return only a paused, committed texture. release() still retires the old page's
+     * SDK job, frame, layer and lease. The Android parent never changes. */
+    fun detachStreet(version: Int): ParkedStreet? {
+        val lease = current ?: return null
+        val street = surfaces[lease] as? BaiduStreetSurface ?: return null
+        if (!street.paused || window == null || street.view.parent !== window) return null
+        if ((street.routeLines?.count ?: 0) > 0) street.view.alpha = 0f
+        street.unbind()
+        surfaces.remove(lease)
+        released++
+        return ParkedStreet(street, street.sentCamera, version, art.dark)
+    }
+
+    fun inheritStreet(frame: Frame, retained: ParkedStreet) {
+        check(current == null && frame.view.engine == Engine.MAINLAND)
+        val street = retained.surface
+        street.bind(events, requireNotNull(trial), nativeFrames)
+        surfaces[frame.view] = street
+        frames[frame.view] = frame to retained.camera
+        current = frame.view
+        mounted++
+        cover.visibility = GONE
+        suspendInput()
     }
 
     val nativeFrames = NativeFrames()
@@ -120,6 +164,8 @@ internal class SampleDeck(
 
     init {
         addView(cover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (window != null && window.childCount > 0) cover.visibility = GONE
+        suspendInput()
         isClickable = true
         isFocusable = true
         contentDescription = if (art.page == null) "地图，打开一号镜头" else "地图，选择中心位置"
@@ -153,6 +199,7 @@ internal class SampleDeck(
 
     override fun mount(frame: Frame, camera: CameraSnapshot) {
         val view = frame.view
+        if (current == null) cover.visibility = VISIBLE
         if (view.engine == Engine.MAINLAND) {
             streetMounts++
             onStreetCommand(camera)
@@ -192,15 +239,24 @@ internal class SampleDeck(
         mounted++
         surface.view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         surface.view.isEnabled = false
-        addView(surface.view, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // Never let a retained SDK texture expand into a different, unchecked viewport.
+        val size = snapshot.camera.layout
+        val params = if (surface is BaiduStreetSurface) LayoutParams(size.width, size.height)
+            else LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        textures.addView(surface.view, 0, params)
         surface.apply(frame, snapshot, null)
     }
 
     override fun apply(frame: Frame, camera: CameraSnapshot, correction: Alignment?) {
         if (frame.view.engine == Engine.MAINLAND) onStreetCommand(camera)
         preparing.remove(frame.view)?.cancel()
+        val surface = requireNotNull(surfaces[frame.view])
+        if (surface is BaiduStreetSurface && surface.paused &&
+            !surface.sentCamera.layout.content.contains(surface.sentCamera.project(camera.camera.position.center))) {
+            surface.view.alpha = 0f
+        }
         frames[frame.view] = frame to camera.camera
-        requireNotNull(surfaces[frame.view]).apply(frame, camera, correction)
+        surface.apply(frame, camera, correction)
     }
 
     /** Candidate and active layers are separate. A slow worker cannot publish into a recycled map. */
@@ -257,17 +313,17 @@ internal class SampleDeck(
         if (view === current) {
             current = null
             pin = null
-            cover.visibility = VISIBLE
+            cover.visibility = if (window?.parked != null) GONE else VISIBLE
             cover.bringToFront()
         }
         surfaces.remove(view)?.let { surface ->
-            removeView(surface.view)
+            textures.removeView(surface.view)
             runCatching { surface.destroy() }
             released++
         }
     }
 
-    fun projected(point: GeoPoint) = surfaces[current]?.project(point)
+    fun projected(point: GeoPoint) = if (isEnabled) surfaces[current]?.project(point) else null
 
     fun changeStyle() {
         surfaces.values.filterIsInstance<GlobalSurface>().forEach { it.loadStyle() }
@@ -275,10 +331,10 @@ internal class SampleDeck(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (streetPaused) return
+        if (streetPaused || !isEnabled && current != null) return
         val surface = surfaces[current]
         if (surface == null) {
-            drawsWithoutMap++
+            if (window == null || window.childCount == 0 || cover.visibility == VISIBLE) drawsWithoutMap++
             return
         }
         art.page?.let { layer ->

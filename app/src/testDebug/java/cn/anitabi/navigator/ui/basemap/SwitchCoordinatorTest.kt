@@ -64,6 +64,102 @@ class SwitchCoordinatorTest {
     private fun overview() { page.submit(next(10f, area = Coverage.MIXED)); finish() }
     private fun street() { page.submit(next()); advance(200); finish() }
 
+    @Test fun ordinaryPagesResumeWithoutNavigationPrivilegesAndRejectOldInput() {
+        for (scene in listOf(Scene.DISCOVERY, Scene.WALK_PREVIEW, Scene.DRIVE, Scene.CYCLE, Scene.TRANSIT)) {
+            val request = next().let { it.copy(snapshot = it.snapshot.copy(scene = scene)) }
+            page.submit(request)
+            advance(200)
+            finish()
+            val old = requireNotNull(page.active)
+            val count = host.commands.size
+            assertTrue(page.press(old))
+            page.background(old.view)
+            assertFalse(page.lift(old))
+            advance(70_000)
+            assertEquals(count, host.commands.size)
+            host.applied = {}
+            page.submit(request)
+            val resumed = requireNotNull(page.active)
+            assertSame(old.view, resumed.view)
+            assertFalse(host.commands.last().second.navigating)
+            assertFalse(host.commands.last().second.canTurnStreet)
+            page.rendered(old, ok)
+            page.rendered(resumed, ok.copy(overlays = false))
+            assertFalse(page.selectable)
+            page.rendered(resumed, ok)
+            assertTrue(page.accepts(resumed))
+            assertFalse(page.accepts(old))
+            page.background()
+            assertTrue(host.live.isEmpty())
+        }
+    }
+
+    @Test fun aNewPageInheritsNoProofOrLeaseEvenWithEqualCommandAndLayoutNumbers() {
+        val old = next()
+        page.submit(old)
+        advance(200)
+        finish()
+        val retired = requireNotNull(page.active)
+        page.background(retired.view)
+        val incoming = SwitchCoordinator(host) { time }
+        val request = old.copy(snapshot = old.snapshot.copy(scene = Scene.WALK_PREVIEW),
+            coverage = old.coverage.copy(permittedPrevious = retired.version))
+        val intent = incoming.interrupt()
+        assertTrue(incoming.inheritStreet(request, intent, old.snapshot.camera) {
+            host.live.add(it.view)
+        })
+        assertFalse(incoming.selectable)
+        incoming.submit(request, intent)
+        val current = requireNotNull(incoming.active)
+        assertNotSame(retired.view, current.view)
+        assertEquals(retired.version, current.version)
+        assertEquals(1, host.mounts.size)
+        assertEquals(2, host.commands.size)
+        assertFalse(host.commands.last().second.navigating)
+        page.close()
+        page.close()
+        incoming.rendered(retired, ok)
+        incoming.fail(retired)
+        incoming.rendered(current, ok.copy(renderedAfterCommand = false))
+        incoming.rendered(current, ok.copy(cameraMatches = false))
+        incoming.rendered(current, ok.copy(laidOut = false))
+        assertFalse(incoming.selectable)
+        assertEquals(setOf(current.view), host.live)
+        incoming.rendered(current, ok)
+        assertTrue(incoming.accepts(current))
+        incoming.close()
+        assertTrue(host.live.isEmpty())
+    }
+
+    @Test fun inheritanceRequiresBothTheActualOldCameraAndTheWholeSweptViewport() {
+        val old = next().snapshot.camera
+        val fresh = next().let { it.copy(coverage = it.coverage.copy(permittedPrevious = old.version)) }
+        val intent = page.interrupt()
+        val stale = page.interrupt()
+        val bad = listOf(
+            fresh.copy(coverage = fresh.coverage.copy(keep = Coverage.MIXED)),
+            fresh.copy(coverage = fresh.coverage.copy(keep = Coverage.UNKNOWN)),
+            fresh.copy(coverage = fresh.coverage.copy(version = old.version)),
+            fresh.copy(coverage = fresh.coverage.copy(permittedPrevious = null)),
+            fresh.copy(coverage = fresh.coverage.copy(permittedPrevious = fresh.snapshot.camera.version)),
+            fresh.copy(interaction = Interaction(forceGlobal = true)),
+            fresh.copy(snapshot = fresh.snapshot.copy(scene = Scene.PICK_EMPTY)),
+            next(area = Coverage.EXCLUDED, centre = GeoPoint(35.68, 139.69)),
+        ) + listOf(grants.copy(enabled = false), grants.copy(hasMaps = true), grants.copy(online = false),
+            grants.copy(consent = false), grants.copy(consent = null), grants.copy(requestsBounded = false),
+            grants.copy(sdkAvailable = false), grants.copy(keyBound = false), grants.copy(channelAllowed = false),
+            grants.copy(scenes = emptySet())).map { fresh.copy(access = it) }
+        assertFalse(page.inheritStreet(fresh, intent, old) { error("Superseded camera") })
+        bad.forEach { rejected ->
+            assertFalse(page.inheritStreet(rejected, stale, old) { error("Unverified texture") })
+        }
+        assertFalse(page.inheritStreet(fresh, stale, old) { false })
+        assertNull(page.active)
+        assertTrue(host.commands.isEmpty())
+        page.close()
+        assertFalse(page.inheritStreet(fresh, stale, old) { error("Disposed page") })
+    }
+
     @Test fun pausingNavigationDropsInputUntilANewAuthorizedFrameResumesTheSameLease() {
         val request = next().let { it.copy(snapshot = it.snapshot.copy(scene = Scene.WALK_FOLLOW, navigating = true)) }
         page.submit(request)

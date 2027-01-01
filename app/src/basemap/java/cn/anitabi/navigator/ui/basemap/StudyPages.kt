@@ -109,20 +109,22 @@ internal fun StudyPages(
                     if (saveError) Text("隐私选择未保存，请重试", color = LocalAppColors.current.warning)
                     HorizontalDivider()
                     Box(Modifier.fillMaxWidth().weight(1f)) {
-                        val example = remember(page.mode) { StudyData.plan(page.mode) }
-                        val plan = if (page == StudyPage.PREVIEW || page == StudyPage.FOLLOW) walk?.plan ?: example
-                            else example
-                        val follow = { open(StudyPage.FOLLOW) }
-                        val home = page == StudyPage.DAY || page == StudyPage.DISCOVERY
-                        key(page) {
-                            when (page) {
-                                StudyPage.PREVIEW -> StudyPlanner(plan, exit, follow)
-                                StudyPage.SAVED -> StudySavedTrip(plan, exit, follow)
-                                StudyPage.DAY, StudyPage.DISCOVERY -> StudyHome(book, page, ::open)
-                                else -> StudyGuidance(plan, step, heading, { heading = it }) { open(StudyPage.PREVIEW) }
+                        SharedMapWindow {
+                            val example = remember(page.mode) { StudyData.plan(page.mode) }
+                            val plan = if (page == StudyPage.PREVIEW || page == StudyPage.FOLLOW) walk?.plan ?: example
+                                else example
+                            val follow = { open(StudyPage.FOLLOW) }
+                            val home = page == StudyPage.DAY || page == StudyPage.DISCOVERY
+                            key(page) {
+                                when (page) {
+                                    StudyPage.PREVIEW -> StudyPlanner(plan, exit, follow)
+                                    StudyPage.SAVED -> StudySavedTrip(plan, exit, follow)
+                                    StudyPage.DAY, StudyPage.DISCOVERY -> StudyHome(book, page, ::open)
+                                    else -> StudyGuidance(plan, step, heading, { heading = it }) { open(StudyPage.PREVIEW) }
+                                }
                             }
+                            BookOverlay(book, onHome = home)
                         }
-                        BookOverlay(book, onHome = home)
                     }
                 }
             }

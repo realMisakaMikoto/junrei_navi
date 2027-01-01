@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import cn.anitabi.navigator.ui.home.layers.withTripRow
 import cn.anitabi.navigator.ui.journal.JournalMap
 import cn.anitabi.navigator.ui.journal.LocalBook
 import cn.anitabi.navigator.ui.journal.MainTabs
+import cn.anitabi.navigator.ui.journal.Page
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.sheet.SheetRatios
 import cn.anitabi.navigator.ui.sheet.SheetScaffold
@@ -80,6 +82,17 @@ fun MapHomeScreen(
     val holder = rememberSaveableStateHolder()
     val controls = remember { MapControlAreas() }
     val book = LocalBook.current
+    var discovering by rememberSaveable { mutableStateOf(false) }
+    // Journal maps replace this slot without changing the navigation entry. Preserve
+    // just each open page's saveable camera, look and card while a picker covers it.
+    val maps = rememberSaveableStateHolder()
+    val known = remember { mutableSetOf<String>() }
+    val open = book?.pages?.stack.orEmpty().filter { it is Page.Day || it is Page.Pick }.map { it.key }
+    SideEffect {
+        (known - open.toSet()).forEach(maps::removeState)
+        known.retainAll(open)
+        known.addAll(open)
+    }
     val covered = book?.active != null && book.active !== book.mapPage && !book.pages.pinning
     val semantics = if (covered) Modifier.clearAndSetSemantics {} else Modifier
     BoxWithConstraints(modifier.fillMaxSize().then(semantics).testTag(TestTags.HOME).tracingTheStart()) {
@@ -87,10 +100,10 @@ fun MapHomeScreen(
         val wide = isSidePanel(maxWidth, height)
         val page = book?.mapPage
         if (book != null && page != null) {
-            JournalMap(book, page, ui, wide, mapContent)
+            if (book.pages.pinning) JournalMap(book, page, ui, wide, mapContent)
+            else maps.SaveableStateProvider(page.key) { JournalMap(book, page, ui, wide, mapContent) }
             return@BoxWithConstraints
         }
-        var discovering by rememberSaveable { mutableStateOf(false) }
         val overview = book != null && panel == DiscoveryPanel.Overview && !d.listMode
         val freeMap = overview && !discovering
         val density = LocalDensity.current

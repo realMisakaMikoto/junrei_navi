@@ -74,9 +74,11 @@ private suspend fun showDots(
         ?: withContext(Dispatchers.Default) { dotSnapshot(points, display, known) }
     if (scene.showsEveryWork) state.wholeDots = DiscoveryWholeDots(points, display, snapshot)
     val key = DiscoveryDotLayerKey(snapshot.signature, scene.darkTheme)
-    if (key == session.dots.key) return
-    session.dots.show(DiscoveryDotSource(snapshot, discoveryDotStrokeColor(scene.darkTheme)), key)
-    session.dotRevision++
+    if (key != session.dots.key) {
+        session.dots.show(DiscoveryDotSource(snapshot, discoveryDotStrokeColor(scene.darkTheme)), key)
+        session.dotRevision++
+    }
+    session.dotIndex = scene.indexKey
 }
 
 /** The dots of [points]: one of the [known] sets if it is the same, as after a change of details only. */

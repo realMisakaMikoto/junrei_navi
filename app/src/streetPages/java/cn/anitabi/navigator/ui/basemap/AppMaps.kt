@@ -21,6 +21,9 @@ import cn.anitabi.navigator.ui.settings.SourcesDialog
 internal val appRouteMaps = RoutePages
 internal val appDiscoveryMaps = DiscoveryPages
 
+@Composable
+internal fun AppMapWindow(content: @Composable () -> Unit) = SharedMapWindow(content)
+
 /** Each call site owns its hosts. No global camera, selected ID, gesture or navigation session. */
 @Composable
 internal fun pageControls(): PageControls? {

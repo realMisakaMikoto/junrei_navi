@@ -66,7 +66,8 @@ internal fun BoxScope.ScenePictures(
     onPoint: (String) -> Unit,
 ) {
     val view = state.viewport
-    val settled = !state.cameraMoving && view.cameraRevision == state.cameraRevision
+    fun currentFrame() = state.viewport === view && !state.cameraMoving && view.cameraRevision == state.cameraRevision
+    val settled = currentFrame()
     val ready = remember { mutableSetOf<String>() }
     var opened by remember { mutableStateOf<List<DiscoveryMapPoint>>(emptyList()) }
     if (opened.isNotEmpty()) {
@@ -104,7 +105,7 @@ internal fun BoxScope.ScenePictures(
     // Physical taps come from MapLibre after gesture recognition. A swipe or pinch starting on
     // a picture still belongs to the map, even when thumbnails fill most of the screen.
     val hit by rememberUpdatedState<(ScreenPoint, Boolean) -> Boolean> { point, long ->
-        val picture = if (state.cameraMoving || view.cameraRevision != state.cameraRevision) null
+        val picture = if (!currentFrame()) null
             else frontFirst.firstOrNull { it.place.id in ready && it.bounds.contains(point) }
         if (picture == null) false else {
             if (long) onPoint(picture.place.id) else opened = picture.neighbors(view.pictures)
@@ -136,8 +137,8 @@ internal fun BoxScope.ScenePictures(
                             failed = failed + point.imageUrl.orEmpty()
                         }
                     },
-                    zoom = { opened = picture.neighbors(view.pictures) },
-                    details = { onPoint(point.id) },
+                    zoom = { if (currentFrame()) opened = picture.neighbors(view.pictures) },
+                    details = { if (currentFrame()) onPoint(point.id) },
                 )
             }
         }

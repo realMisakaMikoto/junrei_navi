@@ -97,8 +97,13 @@ internal class PageDiscoveryAdapter(
 
     fun rendered(status: SampleStatus) {
         if (closed) return
-        if (status.reason == Reason.BACKGROUND && cancelFlight != null) {
-            cancelAnimation()
+        if (status.reason == Reason.BACKGROUND) {
+            if (cancelFlight != null) cancelAnimation()
+            // Same lease after resume does not imply the old selectable set, photographs
+            // or viewport job still belong to the new frame.
+            changing = true
+            invalidateView()
+            moved()
             return
         }
         if (cancelFlight != null && settled != null && !status.ready && !status.loading &&
@@ -114,6 +119,7 @@ internal class PageDiscoveryAdapter(
             moved()
         }
         owner = active
+        if (!host.deck.isEnabled && !moving) moved()
         if (status.loading || !status.ready || active == null || animation != null) return
         changing = false
         val callback = settled

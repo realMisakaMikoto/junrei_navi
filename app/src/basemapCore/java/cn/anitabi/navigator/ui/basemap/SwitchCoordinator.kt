@@ -366,7 +366,27 @@ internal class SwitchCoordinator(
         tick()
     }
 
-    /** A navigation page can pause its committed TextureMapView. Keep no input, frame
+    /** Adopt only the physical texture. New lease identity prevents the previous page's
+     * events from matching even when both pages start with identical version counters. */
+    fun inheritStreet(
+        next: ViewRequest,
+        expectedIntent: Long,
+        previous: BusinessCamera,
+        attach: (Frame) -> Boolean,
+    ): Boolean {
+        if (closed || intent != expectedIntent || active != null || candidate != null ||
+            next.coverage.version != next.snapshot.camera.version ||
+            next.coverage.permittedPrevious != previous.version || next.coverage.keep != Coverage.INSIDE ||
+            next.decide(Engine.MAINLAND).target != Engine.MAINLAND) return false
+        val fresh = Frame(MapLease(Engine.MAINLAND, ++serial), previous.version, next.access.revision, next.theme, ++serial)
+        if (!attach(fresh)) return false
+        active = fresh
+        hasPresented = true
+        lastAccess = null
+        return true
+    }
+
+    /** Any page can pause its committed TextureMapView. Keep no input, frame
      * proof or entry grant. The next submit must authorize the view and apply a new command. */
     fun background(pausedStreet: MapLease? = null) {
         if (closed) return

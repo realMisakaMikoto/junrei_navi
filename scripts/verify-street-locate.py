@@ -25,7 +25,7 @@ def run(adb, serial, *args):
     return result.stdout.decode("utf-8", errors="replace").strip()
 
 
-def check_device(call, serial, avd, apk, package=PACKAGE):
+def check_device(call, serial, avd, apk, package=PACKAGE, *, need_location=True):
     require(re.fullmatch(r"emulator-[0-9]+", serial), "Emulator only")
     require(re.fullmatch(r"junrei-weak-position-[a-z0-9-]+-37", avd), "Use a dedicated weak-position AVD")
     require(call("emu", "avd", "name").splitlines()[:1] == [avd], "Wrong AVD")
@@ -39,12 +39,13 @@ def check_device(call, serial, avd, apk, package=PACKAGE):
             digest.update(part)
     actual = call("shell", "sha256sum", installed.removeprefix("package:"))
     require(actual.split()[:1] == [digest.hexdigest()], "Installed APK differs from release candidate")
-    permissions = call("shell", "dumpsys", "package", package)
-    require("android.permission.ACCESS_FINE_LOCATION: granted=true" in permissions, "Confirm location on the AVD")
+    if need_location:
+        permissions = call("shell", "dumpsys", "package", package)
+        require("android.permission.ACCESS_FINE_LOCATION: granted=true" in permissions, "Confirm location on the AVD")
     return digest.hexdigest()
 
 
-def locate_button(xml, package=PACKAGE):
+def street_nodes(xml, package=PACKAGE):
     start, end = xml.find("<?xml"), xml.find("</hierarchy>")
     require(0 <= start < end, "No foreground UI")
     root = ElementTree.fromstring(xml[start:end + len("</hierarchy>")])
@@ -52,7 +53,12 @@ def locate_button(xml, package=PACKAGE):
     words = [node.get("text") or node.get("content-desc", "") for node in nodes]
     require(any(s.startswith("百度地图 ·") for s in words), "Baidu attribution absent")
     require(not any(s in ("重试街道图", "重试地图切换", "重新载入地图", "Mapbox") for s in words), "Fallback visible")
-    buttons = [node for node, word in zip(nodes, words) if word == "定位" and node.get("enabled") == "true"]
+    return list(zip(nodes, words))
+
+
+def locate_button(xml, package=PACKAGE):
+    nodes = street_nodes(xml, package)
+    buttons = [node for node, word in nodes if word == "定位" and node.get("enabled") == "true"]
     require(len(buttons) == 1, "Open discovery with the Locate button visible")
     bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", buttons[0].get("bounds", ""))
     require(bounds, "Missing button bounds")
@@ -65,6 +71,52 @@ def street_view(dump, package=PACKAGE):
     matches = re.findall(r"(?m)^\s*com\.baidu\.mapapi\.map\.TextureMapView\{([a-f0-9]+) V\.E", dump)
     require(len(matches) == 1, "The street view lost input or disappeared")
     return matches[0]
+
+
+def activity(dump, package):
+    active = re.findall(r"(?m)^\s*ACTIVITY " + re.escape(package) +
+                        r"/\S+ ([0-9a-f]+) pid=(\d+)\b", dump)
+    require(len(active) == 1, "Expected one foreground Activity")
+    return active[0]
+
+
+def home_returns(call, package, label):
+    """Only view readiness is timed. The separate live suite measures presented route pixels."""
+    def check_page():
+        nodes = street_nodes(call("exec-out", "uiautomator", "dump", "/dev/tty"), package)
+        require(label and any(label in word for _, word in nodes), "Test page or selected card missing")
+
+    def top():
+        return call("shell", "dumpsys", "activity", "top")
+
+    check_page()
+    before = top()
+    original = activity(before, package)
+    texture = street_view(before, package)
+    elapsed = []
+    for _ in range(3):
+        call("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(1)
+        require(not re.search(r"(?m)^\s*ACTIVITY " + re.escape(package) + "/", top()), "Home did not leave app")
+        start = time.monotonic()
+        call("shell", "am", "start", "--activity-single-top", "-a", "android.intent.action.MAIN",
+             "-c", "android.intent.category.LAUNCHER", "-n", package + "/" + PACKAGE + ".MainActivity")
+        while True:
+            dump = top()
+            try:
+                current = activity(dump, package)
+                street = street_view(dump, package)
+            except RuntimeError:
+                require(time.monotonic() - start < 15, "No enabled map after Home")
+                time.sleep(.04)
+                continue
+            require(current == original, "The task reopened on a different Activity or process")
+            require(street == texture, "A new street view replaced the paused view")
+            elapsed.append(round((time.monotonic() - start) * 1000))
+            break
+        check_page()
+        require(street_view(top(), package) == texture, "Renderer replaced after resume")
+    return elapsed
 
 
 def exercise(call, package=PACKAGE):
@@ -119,13 +171,18 @@ def main():
     cli.add_argument("--apk", type=Path, required=True)
     cli.add_argument("--reviewed-map", action="store_true", required=True)
     cli.add_argument("--field-test", action="store_true", help="Check the full app signed for the separate device test")
+    cli.add_argument("--return-page", help="Check three Home returns using a visible synthetic page label, without location")
     args = cli.parse_args()
     package = FIELD if args.field_test else PACKAGE
     def call(*parameters):
         return run(args.adb, args.serial, *parameters)
 
     try:
-        digest = check_device(call, args.serial, args.avd, args.apk, package)
+        digest = check_device(call, args.serial, args.avd, args.apk, package, need_location=args.return_page is None)
+        if args.return_page is not None:
+            elapsed = home_returns(call, package, args.return_page)
+            print(f"OK sha256={digest} home=3 same_activity=3 same_street=3 enabled_ms={elapsed}")
+            return
         count = exercise(call, package)
     except RuntimeError as error:
         raise SystemExit(str(error)) from None

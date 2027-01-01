@@ -53,3 +53,19 @@ class StreetLocateTest(unittest.TestCase):
                 CHECK.street_view(invalid)
         self.assertEqual("abc123", CHECK.street_view(activity + street))
         self.assertNotEqual("abc123", CHECK.street_view(activity + street.replace("abc123", "abc124")))
+
+    def test_home_checks_both_the_activity_and_the_street_without_injecting_a_fix(self):
+        page = "  ACTIVITY cn.anitabi.navigator/.MainActivity abc pid=512 user=0\n"
+        dump = page + "    com.baidu.mapapi.map.TextureMapView{aa01 V.E...... ...}\n"
+        ui = ('<?xml version="1.0"?><hierarchy><node package="cn.anitabi.navigator" text="测试行程"/>'
+              '<node package="cn.anitabi.navigator" text="百度地图 · TEST"/></hierarchy>')
+        desktop = "  ACTIVITY launcher/.Home def pid=30\n"
+        with unittest.mock.patch.object(CHECK.time, "sleep"):
+            call = Mock(side_effect=[ui, dump] + ["", desktop, "", dump, ui, dump] * 3)
+            self.assertEqual(3, len(CHECK.home_returns(call, CHECK.PACKAGE, "测试行程")))
+            self.assertTrue(all("location" not in action.args for action in call.call_args_list))
+            for wrong in (dump.replace("512", "1024"), dump.replace("abc", "def"), dump.replace("aa01", "cc02")):
+                with self.assertRaises(RuntimeError):
+                    CHECK.home_returns(Mock(side_effect=[ui, dump, "", desktop, "", wrong]), CHECK.PACKAGE, "测试行程")
+            with self.assertRaises(RuntimeError):
+                CHECK.home_returns(Mock(return_value=ui), CHECK.PACKAGE, "另一张卡片")

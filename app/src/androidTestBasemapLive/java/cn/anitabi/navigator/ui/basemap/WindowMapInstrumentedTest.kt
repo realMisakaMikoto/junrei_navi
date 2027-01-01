@@ -1,0 +1,288 @@
+package cn.anitabi.navigator.ui.basemap
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Debug
+import android.os.SystemClock
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
+import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.core.model.MapProvider
+import cn.anitabi.navigator.navigation.NavigationRuntime
+import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
+import cn.anitabi.navigator.ui.discovery.map.NativeTouch
+import cn.anitabi.navigator.ui.map.LocalRouteMapHost
+import cn.anitabi.navigator.ui.map.RouteMap
+import cn.anitabi.navigator.ui.map.RouteMapContent
+import cn.anitabi.navigator.ui.map.routeColors
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** A fixed window and real provider, with authored stops only. No routing or positioning. */
+class WindowMapInstrumentedTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private enum class Screen { PLAN, PREVIEW, SAVED, SETTINGS, CHENGDU, TOKYO }
+    private val page = mutableStateOf(Screen.PREVIEW)
+    private lateinit var controls: PageControls
+    private lateinit var window: MapWindow
+    private var lineColor = 0
+    private val host get() = requireNotNull(controls.current)
+    private val shanghai = SampleScene.stop.coordinate
+    private val chengdu = GeoPoint(30.66, 104.06)
+    private val tokyo = GeoPoint(35.68, 139.69)
+
+    @Before fun reviewedEmulator() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveMap") == "reviewed")
+        check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+        val app = rule.activity.application as BasemapApplication
+        check(app.packageName == "cn.anitabi.navigator.baidutest" && isLiveMap)
+        check(app.container.baiduStreetConsent.agreed.value == true)
+        check(app.container.baiduRouteConsent.agreed.value == null)
+        check(app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_DENIED)
+        check(!NavigationRuntime.state.value.isInHand)
+    }
+
+    private fun open(): SampleController {
+        val sample = StudyData.plan()
+        val path = List(61) { shanghai.copy(latitude = shanghai.latitude + it * .0001) }
+        val stops = listOf(sample.orderedPoints.first().copy(coordinate = path.first()),
+            sample.orderedPoints.last().copy(coordinate = path.last()))
+        val leg = sample.legs.first().copy(from = path.first(), to = path.last(), geometry = path,
+            destinationPointId = stops.last().id, provider = MapProvider.BAIDU)
+        val preview = RouteMapContent(stops, listOf(leg))
+        val draft = RouteMapContent(stops, numbered = false)
+        controls = PageControls(StudyMap).apply { switch(true); agree(true) }
+        rule.setContent {
+            AnitabiTheme {
+                lineColor = routeColors().way
+                val saved = rememberSaveableStateHolder()
+                CompositionLocalProvider(LocalPageControls provides controls, LocalRouteMapHost provides RoutePages) {
+                    SharedMapWindow {
+                        window = requireNotNull(LocalMapWindow.current)
+                        val screen = page.value
+                        key(screen) {
+                            saved.SaveableStateProvider(screen.name) {
+                                when (screen) {
+                                    Screen.SETTINGS -> Unit
+                                    Screen.SAVED -> StudySavedTrip(sample, {}, {})
+                                    else -> {
+                                        val content = when (screen) {
+                                            Screen.PREVIEW -> preview
+                                            Screen.PLAN -> draft
+                                            else -> RouteMapContent(listOf(stops.first().copy(
+                                                coordinate = if (screen == Screen.CHENGDU) chengdu else tokyo)))
+                                        }
+                                        RouteMap(content, Modifier.fillMaxSize(), PaddingValues(bottom = 140.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return ready()
+    }
+
+    private fun ready(old: SampleController? = null, engine: Engine = Engine.MAINLAND): SampleController {
+        rule.waitUntil(timeoutMillis = 15_000) {
+            rule.runOnUiThread {
+                controls.current?.let { current ->
+                    current !== old && current.status.engine == engine && current.status.ready &&
+                        !current.status.loading && current.deck.isEnabled &&
+                        (engine == Engine.GLOBAL || current.onVerifiedStreet) &&
+                        (page.value != Screen.PREVIEW || current.deck.displayedRouteLines?.count == 1)
+                } == true
+            }
+        }
+        return rule.runOnIdle {
+            assertEquals(1, window.childCount)
+            assertEquals(1, host.deck.count)
+            assertTrue(host.deck.isEnabled)
+            assertTrue(window.getChildAt(0).isEnabled)
+            assertEquals(1f, window.getChildAt(0).alpha)
+            assertNull(window.parked)
+            if (engine == Engine.MAINLAND) {
+                assertSame(window, host.deck.streetView?.parent)
+                assertTrue(host.deck.nativeFrames.lastAlignment?.acceptable == true)
+                assertFalse(host.status.approval.isNullOrBlank())
+                assertEquals(Scene.WALK_PREVIEW, host.scene)
+            }
+            host
+        }
+    }
+
+    private fun switch(to: Screen, engine: Engine = Engine.MAINLAND): SampleController {
+        val previous = rule.runOnUiThread { controls.current.also { page.value = to } }
+        val next = ready(previous, engine)
+        rule.runOnIdle {
+            previous?.let {
+                assertEquals(0, it.deck.count)
+                assertEquals(it.deck.mounted, it.deck.released)
+                assertNull(it.deck.gestures)
+                assertFalse(it.deck.performClick())
+                val current = next.deck.owner
+                it.close()
+                it.resume()
+                it.place(DiscoveryCameraPosition(tokyo, 14f))
+                assertSame(current, next.deck.owner)
+                assertEquals(0, it.deck.count)
+            }
+        }
+        return next
+    }
+
+    private fun park() {
+        rule.runOnUiThread { page.value = Screen.SETTINGS }
+        rule.waitUntil(timeoutMillis = 5_000) { rule.runOnUiThread { controls.current == null } }
+        rule.runOnUiThread {
+            val street = requireNotNull(window.parked).surface
+            assertEquals(1, window.childCount)
+            assertTrue(street.paused)
+            assertEquals(0, street.routeLines?.count)
+            assertFalse(street.view.isEnabled)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, street.view.importantForAccessibility)
+        }
+    }
+
+    private fun drag(): DiscoveryCameraPosition {
+        val before = rule.runOnIdle { host.position }
+        val start = rule.runOnIdle {
+            val origin = IntArray(2).also(host.deck::getLocationOnScreen)
+            Offset(origin[0] + host.deck.width * .5f, origin[1] + host.deck.height * .28f)
+        }
+        NativeTouch.drag(start, start + Offset(100f, 0f))
+        rule.waitUntil(8_000) { rule.runOnUiThread { !host.inGesture && host.position != before && host.status.ready } }
+        return rule.runOnIdle { host.position }
+    }
+
+    private fun report(value: String) {
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+            putString("stream", "\nWINDOW $value\n")
+        })
+    }
+
+    @Test fun pausedPreviewKeepsDrawnLineAndGestureButMemoryPressureDropsIt() {
+        val preview = open()
+        val scenario = rule.activityRule.scenario
+        val texture = rule.runOnIdle { preview.deck.streetView }
+        val moved = drag()
+        val gaps = rule.runOnIdle { preview.deck.drawsWithoutMap }
+        repeat(3) { index ->
+            scenario.moveToState(Lifecycle.State.CREATED)
+            val issued = rule.runOnUiThread {
+                assertFalse(preview.deck.isEnabled)
+                assertTrue(preview.deck.streetPaused)
+                assertFalse(preview.onVerifiedStreet)
+                preview.deck.nativeFrames.issued
+            }
+            SystemClock.sleep(250)
+            assertEquals(issued, rule.runOnUiThread { preview.deck.nativeFrames.issued })
+            val start = SystemClock.elapsedRealtime()
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            val probe = rule.runOnUiThread {
+                RouteStripProbe(rule.activity.window, preview.deck, lineColor).apply { start() }
+            }
+            try {
+                rule.waitUntil(8_000) { rule.runOnUiThread { probe.hits > 0 } }
+                val drawn = SystemClock.elapsedRealtime() - start
+                assertSame(preview, ready())
+                val interactive = SystemClock.elapsedRealtime() - start
+                rule.runOnIdle {
+                    assertEquals(moved, preview.position)
+                    assertSame(texture, preview.deck.streetView)
+                    assertEquals(gaps, preview.deck.drawsWithoutMap)
+                    assertEquals(1, preview.deck.displayedRouteLines?.creations)
+                    assertEquals(0, probe.errors)
+                    report("preview=$index firstLineMs=$drawn readyByMs=$interactive missing=${probe.misses} gaps=0")
+                }
+            } finally {
+                rule.runOnUiThread { probe.stop() }
+            }
+        }
+        val last = drag()
+        scenario.moveToState(Lifecycle.State.CREATED)
+        rule.runOnUiThread {
+            window.trim()
+            assertEquals(0, window.childCount)
+            assertFalse(preview.deck.streetPaused)
+        }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        assertSame(preview, ready())
+        rule.runOnIdle {
+            assertNotSame(texture, preview.deck.streetView)
+            assertEquals(last, preview.position)
+        }
+    }
+
+    @Test fun oneTextureAcrossSettingsDraftPreviewAndSavedTrip() {
+        val initial = open()
+        val texture = rule.runOnIdle { requireNotNull(initial.deck.streetView) }
+        val preview = drag()
+        park()
+        val first = switch(Screen.PREVIEW)
+        rule.runOnIdle {
+            assertSame(texture, first.deck.streetView)
+            assertEquals(preview, first.position)
+        }
+        val count = if (InstrumentationRegistry.getArguments().getString("windowCycles") == "30") 30 else 3
+        repeat(count) { i ->
+            val plain = switch(if (i % 2 == 0) Screen.PLAN else Screen.SAVED)
+            rule.runOnIdle {
+                assertSame(texture, plain.deck.streetView)
+                assertEquals(0, plain.deck.displayedRouteLines?.count)
+                assertNotEquals(preview.center, plain.position.center)
+            }
+            val back = switch(Screen.PREVIEW)
+            rule.runOnIdle {
+                assertSame(texture, back.deck.streetView)
+                assertEquals(preview, back.position)
+                assertEquals(1, back.deck.displayedRouteLines?.count)
+            }
+            if (i == 0 || (i + 1) % 5 == 0 || i == count - 1) {
+                report("cycles=${i + 1} nativeKiB=${Debug.getNativeHeapAllocatedSize() / 1024} pssKiB=${Debug.getPss()}")
+            }
+        }
+        park()
+        rule.runOnIdle { window.trim(); assertNull(window.parked); assertEquals(0, window.childCount) }
+    }
+
+    @Test fun crossCityAndGlobalTargetsNeverKeepAnotherPagesLine() {
+        open()
+        val moved = drag()
+        val city = switch(Screen.CHENGDU)
+        rule.runOnIdle {
+            assertEquals(chengdu.latitude, city.position.center.latitude, .0001)
+            assertEquals(chengdu.longitude, city.position.center.longitude, .0001)
+            assertEquals(0, city.deck.displayedRouteLines?.count)
+        }
+        val back = switch(Screen.PREVIEW)
+        assertEquals(moved, rule.runOnIdle { back.position })
+        val foreign = switch(Screen.TOKYO, Engine.GLOBAL)
+        rule.runOnIdle {
+            assertEquals(0, foreign.deck.streetMounts)
+            assertEquals(0, foreign.deck.nativeFrames.issued)
+            assertNull(foreign.deck.displayedRouteLines)
+            assertEquals(tokyo.longitude, foreign.position.center.longitude, .0001)
+        }
+        val returned = switch(Screen.PREVIEW)
+        assertEquals(moved, rule.runOnIdle { returned.position })
+        assertFalse(NavigationRuntime.state.value.isInHand)
+    }
+}

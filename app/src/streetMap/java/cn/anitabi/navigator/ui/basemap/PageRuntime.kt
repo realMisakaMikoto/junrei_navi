@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
@@ -98,22 +99,31 @@ internal fun rememberPage(
 ): SampleController {
     val context = LocalContext.current
     val container = (context.applicationContext as AnitabiApplication).container
+    val shared = LocalMapWindow.current
+    val root = LocalView.current
+    val window = shared?.takeIf { it.root === root }
+    if (shared != null && window == null) PauseWindowMap(shared)
     val density = LocalDensity.current
     val colors = routeColors()
     val moved by rememberUpdatedState(onPosition)
     val changed by rememberUpdatedState(onStatus)
-    val host = remember(context, density.density, overlay, controls) {
+    val host = remember(context, density.density, overlay, controls, window) {
         val art = SampleArt(colors.isDark, colors, stopBitmap(1, density, colors), overlay, controls.example)
-        SampleController(context, container, art, initial,
-            onPosition = { moved(it) },
+        lateinit var page: SampleController
+        page = SampleController(context, container, art, initial,
+            onPosition = { if (controls.current === page) moved(it) },
             onStatus = { status ->
-                controls.status = status
-                changed(status)
+                if (controls.current === page) {
+                    controls.status = status
+                    changed(status)
+                }
             },
             prompt = { if (controls.consent == null) controls.privacy = true },
             showSources = { controls.sources = true },
             token = controls.token,
+            window = window,
         )
+        page
     }
     DisposableEffect(host) {
         controls.bind(host)
@@ -127,12 +137,12 @@ internal fun rememberPage(
         // A foreground page can change LifecycleOwner without ever leaving the foreground.
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> host.resume()
-                Lifecycle.Event.ON_PAUSE -> host.pause()
+                Lifecycle.Event.ON_RESUME -> host.visible(true)
+                Lifecycle.Event.ON_PAUSE -> host.visible(false)
                 else -> Unit
             }
         }
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) host.pause()
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) host.visible(false)
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
@@ -148,7 +158,7 @@ internal fun PageSurface(
     creditObstacles: List<ScreenRect> = emptyList(),
     onSize: (IntSize) -> Unit,
 ) {
-    SideEffect { if (settings != null) host.configure(settings) }
+    SideEffect { if (settings != null) host.configure(settings) else host.awaitLayout() }
     Box(modifier.onSizeChanged(onSize)) {
         key(host) {
             AndroidView(factory = { host.deck }, modifier = Modifier.matchParentSize().testTag("page-map"))

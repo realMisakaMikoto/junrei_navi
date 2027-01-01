@@ -71,11 +71,14 @@ internal class NativeFrames {
 internal class BaiduStreetSurface(
     context: Context,
     initial: CameraSnapshot,
-    private val art: SampleArt,
-    private val events: SurfaceEvents,
-    private val trial: ReviewedTrial,
-    private val stats: NativeFrames,
+    art: SampleArt,
+    private var events: SurfaceEvents?,
+    private var trial: ReviewedTrial,
+    private var stats: NativeFrames,
 ) : SampleSurface {
+    // The stand-alone single-map sample is never lent to a page. In particular the
+    // shared texture must not keep an old SampleArt (and its overlay, state and page).
+    private val sample = art.takeIf { it.page == null }
     private val createdAt = android.os.SystemClock.elapsedRealtime()
     private fun age() = android.os.SystemClock.elapsedRealtime() - createdAt
     private val controls = object : LinkedHashMap<GeoPoint, BdDisplay>(32, .75f, true) {
@@ -105,15 +108,18 @@ internal class BaiduStreetSurface(
         .zoomGesturesEnabled(false).overlookingGesturesEnabled(false)
         .scaleControlEnabled(false).zoomControlsEnabled(false).logoPosition(LogoPosition.logoPostionleftTop))
     private val map = view.map
-    val routeLines = if (art.page is RoutePageOverlay) {
+    val routeLines = if (art.page != null) {
         BaiduRouteLines(map, initial.camera.layout.density) { display(it).value }
     } else null
     private var removeSample: (() -> Unit)? = null
-    private var current: Frame? = null
+    @Volatile private var current: Frame? = null
     private var snapshot = initial
+    var sentCamera = initial.camera
+        private set
     private var loaded = false
     private var installed = false
-    private var destroyed = false
+    @Volatile private var destroyed = false
+    @Volatile private var epoch = 0L
     @Volatile var paused = false
         private set
     @Volatile private var validData: Boolean? = null
@@ -132,6 +138,7 @@ internal class BaiduStreetSurface(
     private var pendingRead: Runnable? = null
     private var renderFinished = false
     private var paddingVersion = -1L
+    private var requireDraw = false
     override val copyright: String? get() = if (loaded && !destroyed) map.mapCopyrightInfo else null
     override val approval: String? get() = if (loaded && !destroyed) map.mapApprovalNumber else null
 
@@ -139,15 +146,38 @@ internal class BaiduStreetSurface(
 
     /** Hold the existing native layers, never a captured image. Invalidate commands first
      * so a pending layout, projection read or SDK draw cannot certify the resumed view. */
-    fun pauseNavigation(lease: MapLease): Boolean {
-        if (!snapshot.navigating || !hasVisibleTiles(lease) || routeLines == null) return false
+    fun pauseStreet(lease: MapLease): Boolean {
+        if (sample != null || !hasVisibleTiles(lease) || sentCamera != snapshot.camera ||
+            map.mapStatus?.let(::mismatch) != 0) return false
         cancelRead()
+        paused = true
+        epoch++
         current = null
         issued = null
         rendered = null
-        paused = true
+        requireDraw = true
+        view.isEnabled = false
+        view.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         view.onPause()
         return true
+    }
+
+    /** Detached page, still attached window. No old coordinates, overlay callbacks or
+     * projection cache may become controls for a new owner. */
+    fun unbind() {
+        check(paused && !destroyed)
+        events = null
+        lastAligned = null
+        routeLines?.clear()
+        controls.clear()
+        paddingVersion = -1L
+    }
+
+    fun bind(events: SurfaceEvents, trial: ReviewedTrial, stats: NativeFrames) {
+        check(paused && !destroyed && this.events == null)
+        this.events = events
+        this.trial = trial
+        this.stats = stats
     }
 
     init {
@@ -163,19 +193,20 @@ internal class BaiduStreetSurface(
                 stats.loaded++
                 install()
                 send()
-            }.onFailure { current?.let(events::failed) }
+            }.onFailure { current?.let { events?.failed(it) } }
         }
         map.setOnFirstFrameDrawListener { view.post { if (!destroyed) stats.firstFrame++ } }
         // RenderFinished signals full map readiness, while DrawFrame names the pose of later
         // frames. The SDK does not necessarily emit another RenderFinished for a correction.
         map.setOnMapRenderCallbadk {
+            val generation = epoch
             val frame = issued
             view.post {
-                if (!destroyed && !paused) {
+                if (!destroyed && !paused && generation == epoch) {
                     if (!renderFinished) stats.renderMs = age()
                     renderFinished = true
                     stats.rendered++
-                    if (frame != null && frame == issued && frame == current) rendered = frame
+                    if (!requireDraw && frame != null && frame == issued && frame == current) rendered = frame
                     finish()
                 }
             }
@@ -191,6 +222,7 @@ internal class BaiduStreetSurface(
                     if (destroyed || frame != issued || frame != current) return@post
                     stats.drawn++
                     if (mismatch(status) == 0) {
+                        requireDraw = false
                         rendered = frame
                         finish()
                     }
@@ -199,27 +231,31 @@ internal class BaiduStreetSurface(
         })
         map.setOnMapTileLoadedCallback {
             if (!destroyed && !paused) {
-                stats.tile++
-                if (!firstTile) stats.tileMs = age()
-                firstTile = true
-                view.post { if (!destroyed) finish() }
+                val generation = epoch
+                view.post {
+                    if (destroyed || paused || epoch != generation) return@post
+                    stats.tile++
+                    if (!firstTile) stats.tileMs = age()
+                    firstTile = true
+                    finish()
+                }
             }
         }
         map.setOnMapRenderValidDataListener { valid, code, _ ->
             if (!destroyed && !paused) {
-                validData = valid
-                if (valid) stats.valid++ else {
-                    stats.invalid++
-                    stats.dataError = code
-                }
                 val failed = current
                 view.post {
-                    if (destroyed) return@post
-                    if (valid) finish()
-                    else if (failed != null && failed == current) {
+                    if (destroyed || paused || failed == null || failed != current) return@post
+                    validData = valid
+                    if (valid) {
+                        stats.valid++
+                        finish()
+                    } else {
+                        stats.invalid++
+                        stats.dataError = code
                         lastAligned = null
                         routeLines?.clear()
-                        events.failed(failed, Reason.TILES)
+                        events?.failed(failed, Reason.TILES)
                     }
                 }
             }
@@ -228,7 +264,8 @@ internal class BaiduStreetSurface(
     }
 
     private fun install() {
-        if (art.page != null) {
+        val art = sample
+        if (art == null) {
             // The page's batch is installed after the SDK render callback, before the deck commits.
             installed = true
             return
@@ -255,16 +292,18 @@ internal class BaiduStreetSurface(
         if (loaded) send() else view.doOnLayout {
             val size = snapshot.camera.layout
             if (current == frame && it.isAttachedToWindow && it.width == size.width && it.height == size.height &&
-                stillPermitted()) events.streetLaidOut(frame)
+                stillPermitted()) events?.streetLaidOut(frame)
         }
     }
 
     private fun send() {
         val frame = current ?: return
         view.doOnLayout {
-            if (destroyed || frame != current || !installed) return@doOnLayout
+            val layout = snapshot.camera.layout
+            if (destroyed || frame != current || !installed || !view.isAttachedToWindow ||
+                view.width != layout.width || view.height != layout.height ||
+                !trial.permits(snapshot, zoom, anchor)) return@doOnLayout
             if (paused) {
-                if (!trial.permits(snapshot, zoom, anchor)) return@doOnLayout
                 paused = false
                 view.onResume()
             }
@@ -275,6 +314,7 @@ internal class BaiduStreetSurface(
             }
             if (!trial.permits(snapshot, zoom, anchor)) return@doOnLayout
             map.setMapStatus(MapStatusUpdateFactory.newMapStatus(requested))
+            sentCamera = snapshot.camera
             issued = frame
             stats.issued++
             finish()
@@ -290,7 +330,7 @@ internal class BaiduStreetSurface(
             (!firstTile && validData != true)) return
         // On a slow texture, loaded data may arrive seconds before even the first
         // draw. This only reports progress. All frame checks below are still required.
-        events.awaitingRender(frame)
+        events?.awaitingRender(frame)
         if (pendingRead != null || rendered != frame) return
         val actual = map.mapStatus ?: return
         if (!trial.permits(snapshot, zoom, anchor)) return
@@ -324,7 +364,7 @@ internal class BaiduStreetSurface(
         stats.matched++
         lastAligned = frame.takeIf { measurement?.acceptable == true }
         measurement?.let { trial.projection.observe(snapshot, actual.zoom, it) }
-        events.rendered(frame, RenderProof(true, true, true, true, true, measurement))
+        events?.rendered(frame, RenderProof(true, true, true, true, true, measurement))
     }
 
     private fun cancelRead() {
@@ -349,6 +389,7 @@ internal class BaiduStreetSurface(
     override fun destroy() {
         if (destroyed) return
         destroyed = true
+        events = null
         cancelRead()
         lastAligned = null
         issued = null

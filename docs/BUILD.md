@@ -48,7 +48,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 生成的 APK 位于 `app\build\outputs\apk\debug\app-debug.apk`。
 
-### v0.6.17 正式应用的大陆底图
+### v0.6.18 正式应用的大陆底图
 
 `app/src/basemapCore` 提供相机与策略，`src/streetMap` 提供地图宿主，`src/streetOnline` 提供权限、区域和请求检查，`src/streetPages` 接入实际页面。默认源码构建使用 `src/standardMap`，不含百度 Map 与 Util。独立试验样例和自建路线只进测试构建，正式应用的包名、签名、Android AK、区域数据和核准范围须逐项核实。
 
@@ -84,7 +84,7 @@ $apk = 'app/build/outputs/apk/fieldTest/app-fieldTest.apk'
 python -B .github/scripts/audit-baidu-sdk.py --apk "$apk" --variant fieldTest --require-16k --apkanalyzer "$analyzer"
 ```
 
-安装前使用 Android Build-Tools 的 `apksigner verify --print-certs` 核对调试证书。本轮核对桌面名称「巡礼手帳 · 实测版 r8」和版本 `0.6.17-r8`，防止把早先的同版本码安装包当成本次实测版。与正式版并存，沿用独立测试包的安装位置，直接覆盖同签名的旧样例，测试包中的数据和同意状态可能保留。所有定位由使用者在设备上自行授权。该包不启用 Firebase 统计和崩溃上报，不查找正式包的旧 Firebase 会话，不自动安装正式更新。独立包的授权和行程不迁移到正式版。
+安装前使用 Android Build-Tools 的 `apksigner verify --print-certs` 核对调试证书。本轮核对桌面名称「巡礼手帳 · 实测版 r8」和版本 `0.6.18-r8`，防止把早先的同版本码安装包当成本次实测版。与正式版并存，沿用独立测试包的安装位置，直接覆盖同签名的旧样例，测试包中的数据和同意状态可能保留。所有定位由使用者在设备上自行授权。该包不启用 Firebase 统计和崩溃上报，不查找正式包的旧 Firebase 会话，不自动安装正式更新。独立包的授权和行程不迁移到正式版。
 
 先验证拒绝定位也可搜索上海和成都，选中上海街区后完全退出再打开，确认直接显示百度。再搜日本并定位返回，检查实际署名与触摸。使用下节脚本测试这个包时额外指定 `--field-test`，仅用于预置自建位置的专用模拟器。最终发布仍要另测正式签名包。本机测试 APK 不得附在 PR 或公开发行页。
 
@@ -102,6 +102,16 @@ python -B -m unittest discover -s scripts/tests -p test_street_locate.py
 ```
 
 脚本检查署名、原生视图身份和输入权。另在独立联网包运行 `LivePagesInstrumentedTest#homeLocateUsesRealStreetTilesAndKeepsThemAcrossWeakFixesAndJapanReturn`，检查相机确实到了目标、切图没有空帧、拖图后能回到同一个点。默认拖图后再定位 3 次。给这个用例单独传入 `-e locateRepeats 12` 可做 12 轮同城定位，每 4 轮记录一次原生堆与 PSS，并检查地图视图没有重建。模拟精度无法验证实际地铁定位效果。
+
+### 签名包返回检查
+
+使用同样的专用模拟器，从桌面入口打开本次审计过的安装包。导入自建的境内待出发行程，打开已存预览，等百度标识出现，再拖到选定的路口。示例中的行程名要换成此时屏幕上的测试标题。此模式不要求系统定位，不注入位置，不启动导航。若是独立实测版，加 `--field-test`。
+
+```powershell
+python -B scripts/verify-street-locate.py --serial emulator-5664 --avd junrei-weak-position-gui-37 --apk "$apk" --reviewed-map --return-page "测试行程"
+```
+
+脚本连续按三次 Home，再唤回同一任务，核对进程、Activity、百度原生视图、来源和当前卡片。耗时从发出唤回指令到首次观察到启用的百度视图。另用下文的独立联网包检查实际绘制和拖动，分别操作系统的最近任务、锁屏和其他应用。不要在个人设备使用这些工具。
 
 ### 独立的联网底图
 

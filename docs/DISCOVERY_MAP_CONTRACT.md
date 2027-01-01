@@ -1,6 +1,12 @@
 # Discovery map contract
 
-## Installed street maps in v0.6.17
+## Installed street maps in v0.6.18
+
+The installed app keeps one texture container under its navigation destinations. Only the current page owns a camera grant, its overlay, an actionable viewport and a gesture stream. The container lives in the activity composition. The default build without the street module has no such container. Separate pickers and tilted maps temporarily stop the underlying host.
+
+A pause cancels candidate views, gestures, pending reads and camera grants. The committed Baidu texture can remain attached and paused. Navigation additionally requires the same active trip. A page leaving the composition gives up its overlays, listener target and lease. The window may hold the paused street view without its page until another eligible destination resumes. Revocation, memory pressure, offline-library changes and window destruction also retire a parked view when no map page is composed.
+
+Resume rechecks the last issued WGS-84 camera, dimensions, density, network, offline revision, scene, consent, pose and swept request bounds. Adoption gives the destination a fresh lease. A missing layout or dot batch confers no input and is not a change of consent. A new command, matching SDK draw, projected controls and current page layers are required before the deck can accept input. Pending callbacks from an old lease cannot publish a frame, a photo action or a visible set. No screenshot, background camera update, prefetch, route calculation or guidance event is part of this transition.
 
 A reviewed build installs the route and discovery page hosts. Each visible page owns the WGS-84 camera and switch coordinator. After 200 ms at rest, the full viewport and its request reserve determine eligibility at every scale. The [coverage checks](BASEMAP_LIVE.md) include the area behind the card, the path of a moving camera and a separate, conservative test for inland waters in mainland city views. Zooming out during navigation stops at the last permitted camera. A pan or a full-route command can still take the view outside the mainland. A selection is usable only after its current frame and viewport token are confirmed. Each flight completes or cancels once. For an existing mainland view, a single pan or zoom-in may animate on that view if the full path at the widest scale passes the coverage check. The controller rechecks each actual camera before sending it. A bridge, an uncertain path or an overseas destination requires the global map first. Completion, a refined fix and interruption all return control to ordinary viewport policy. A saved discovery rotation within the compass's hidden one-degree tolerance is normalized to north on restore.
 

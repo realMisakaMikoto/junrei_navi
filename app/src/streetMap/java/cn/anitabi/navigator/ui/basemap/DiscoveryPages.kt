@@ -50,7 +50,7 @@ internal object DiscoveryPages : DiscoveryMapHost {
             val anchor = id?.let { state.displayPoints[it] }?.let { PilgrimagePoint(id, id, it) }
             val flags = controls.settings(active, padding)
             flags.copy(
-                enabled = flags.enabled && (session?.dotRevision ?: 0) > 0,
+                layersReady = picking || state.index?.key == scene.indexKey && session?.dotIndex == scene.indexKey,
                 anchor = anchor,
                 cardMoving = !scene.isCardSettled,
             )

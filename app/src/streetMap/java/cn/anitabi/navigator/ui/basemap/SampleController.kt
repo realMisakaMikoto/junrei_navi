@@ -39,6 +39,7 @@ internal data class SampleSettings(
     val followLeg: Int? = null,
     val cardMoving: Boolean = false,
     val navigating: Boolean = false,
+    val layersReady: Boolean = true,
 )
 
 internal data class SampleStatus(
@@ -59,9 +60,10 @@ internal class SampleController(
     token: cn.anitabi.navigator.security.ApiKey? = null,
     private val trial: ReviewedTrial? = createTrial(context.applicationContext as AnitabiApplication, token),
     global: GlobalFactory = GlobalFactory(::GlobalSurface),
+    private val window: MapWindow? = null,
 ) : SurfaceEvents {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val deck = SampleDeck(context, container, scope, art, trial, this, global)
+    val deck = SampleDeck(context, container, scope, art, trial, this, global, window)
     private val page = SwitchCoordinator(
         deck, firstGlobalMs = if (art.example == null) SwitchCoordinator.COLD_GLOBAL_MS else SwitchCoordinator.TIMEOUT_MS,
         now = SystemClock::elapsedRealtime,
@@ -77,6 +79,10 @@ internal class SampleController(
     private var revision = 0L
     private var accessVersion = 0L
     private var foreground = false
+    private var visible = false
+    private var closed = false
+    private var pausedRevision: Int? = null
+    private var pausedTrip: String? = null
     private var touching = false
     private var pendingQuestion = false
     private var down: Frame? = null
@@ -157,8 +163,9 @@ internal class SampleController(
     }
 
     fun configure(value: SampleSettings) {
+        if (closed) return
         val old = settings
-        if (value == old) return
+        if (value == old && layout != null) return
         settings = value
         if (old?.enabled != value.enabled || old.consent != value.consent ||
             old.simulateTimeout != value.simulateTimeout || old.scene != value.scene || old.navigating != value.navigating) {
@@ -168,14 +175,32 @@ internal class SampleController(
         if (old?.followLeg != value.followLeg || old?.navigating != value.navigating) followUpdates.take()
         deck.simulateTimeout = value.simulateTimeout
         if (!value.enabled || value.consent != true || value.scene == Scene.PICK_EMPTY ||
-            (!value.navigating && deck.streetPaused)) stopStreet()
-        if (old?.padding != value.padding) sizeChanged() else evaluate()
+            (old?.navigating == true && !value.navigating && deck.streetPaused)) stopStreet()
+        if (old?.padding != value.padding || layout == null) sizeChanged() else evaluate()
     }
 
     private fun stopStreet() {
+        if (foreground) window?.discard()
         trial?.authorize(null)
         work?.cancel()
         if (page.active?.view?.engine == Engine.MAINLAND) releasePage() else page.interrupt()
+        publish()
+    }
+
+    fun awaitLayout() {
+        if (layout == null || closed) return
+        layout = null
+        deferFrame()
+    }
+
+    private fun deferFrame() {
+        work?.cancel()
+        trial?.authorize(null)
+        deck.removeCallbacks(tick)
+        deck.suspendInput()
+        down = null
+        touching = false
+        page.interrupt()
         publish()
     }
 
@@ -184,27 +209,41 @@ internal class SampleController(
         val w = deck.width
         val h = deck.height
         if (layout?.let { it.width == w && it.height == h && it.padding == padding } == true) return
-        if (live && layout?.let { it.width != w || it.height != h } == true) stopStreet()
         if (w <= padding.left + padding.right || h <= padding.top + padding.bottom) {
-            layout = null
-            work?.cancel()
-            releasePage()
-            publish()
+            awaitLayout()
             return
         }
+        val previous = deck.streetCamera?.layout ?: layout
+        if (live && previous?.let { it.width != w || it.height != h } == true) stopStreet()
         layout = MapLayout(w, h, padding, density, ++layoutVersion)
         evaluate()
     }
 
+    fun visible(value: Boolean) {
+        visible = value
+        if (value) resume() else pause()
+    }
+
+    fun resumeIfVisible() {
+        if (visible) resume()
+    }
+
     fun resume() {
-        if (foreground) return
+        if (foreground || closed || window?.claim(this) == false) return
         pausedWatch?.cancel()
         pausedWatch = null
         foreground = true
+        accessVersion++
+        if (deck.streetPaused && (pausedRevision != container.offlineLibrary.revision.value ||
+            pausedTrip?.let { it != NavigationRuntime.state.value.idInHand } == true ||
+            container.baiduStreetConsent.agreed.value != true || container.isOffline())) stopStreet()
         if (trial != null) {
             observeNetwork()
             scope.launch { trial.coverage() } // warm the validated index off the UI thread
         }
+        // Do not issue a speculative camera with the previous offline answer. The
+        // revision collector supplies an initial value on every resume.
+        hasMaps = null
         scope.launch {
             container.offlineLibrary.revision.collect { version ->
                 if (offlineRevision != null && version != offlineRevision) {
@@ -223,7 +262,6 @@ internal class SampleController(
                 }
             }
         }.also { offlineWatch = it }
-        evaluate()
     }
 
     private var offlineWatch: Job? = null
@@ -231,14 +269,14 @@ internal class SampleController(
 
     /** Compose may stop collecting while the Activity is hidden. A revocation, changed
      * offline library, stopped trip or memory pressure must still release the SDK view. */
-    private fun watchPausedStreet(trip: String, version: Int?) {
+    private fun watchPausedStreet(trip: String?, version: Int) {
         val memory = MemoryShortage { if (deck.streetPaused) stopStreet() }
         pausedWatch = scope.launch {
             deck.context.registerComponentCallbacks(memory)
             try {
                 combine(container.baiduStreetConsent.agreed, container.offlineLibrary.revision,
                     NavigationRuntime.state.map { it.idInHand }.distinctUntilChanged()) { allowed, offline, current ->
-                    allowed != true || offline != version || current != trip
+                    allowed != true || offline != version || trip != null && current != trip
                 }.first { invalid -> invalid }
                 if (deck.streetPaused) stopStreet()
             } finally {
@@ -277,16 +315,21 @@ internal class SampleController(
         page.background()
     }
 
-    fun pause(keepNavigation: Boolean = true) {
-        if (!foreground) return
+    fun pause(keepStreet: Boolean = true) {
+        if (!foreground) {
+            if (!keepStreet && deck.streetPaused) stopStreet()
+            return
+        }
         foreground = false
-        val trip = NavigationRuntime.state.value.idInHand
+        val navigating = settings?.navigating == true
+        val trip = NavigationRuntime.state.value.idInHand.takeIf { navigating }
         val version = offlineRevision
-        val paused = if (keepNavigation && live && trip != null && settings?.navigating == true &&
-            !page.holdingPrevious && hasMaps == false && container.baiduStreetConsent.agreed.value == true &&
-            version == container.offlineLibrary.revision.value) {
+        val paused = if (keepStreet && live && (!navigating || trip != null) &&
+            !page.holdingPrevious && (hasMaps == false || deck.streetPaused) &&
+            container.baiduStreetConsent.agreed.value == true &&
+            version == container.offlineLibrary.revision.value && !container.isOffline()) {
             try {
-                deck.pauseNavigation()
+                deck.pauseStreet()
             } catch (_: RuntimeException) {
                 null
             }
@@ -302,10 +345,12 @@ internal class SampleController(
         work?.cancel()
         offlineWatch?.cancel()
         deck.removeCallbacks(tick)
-        deck.gestures?.cancel()
+        deck.suspendInput()
         touching = false
         down = null
-        if (paused != null && trip != null) {
+        pausedRevision = if (paused == null) null else version
+        pausedTrip = if (paused == null) null else trip
+        if (paused != null && version != null) {
             flight = false
             globalFlight = false
             page.background(paused)
@@ -314,8 +359,34 @@ internal class SampleController(
         publish()
     }
 
+    fun trim() {
+        if (deck.streetPaused || !foreground) stopStreet()
+    }
+
+    fun withdraw() {
+        if (deck.nativeStreet || page.candidate?.view?.engine == Engine.MAINLAND) {
+            stopStreet()
+            evaluate()
+        }
+    }
+
+    /** A new destination may resume before the outgoing composition is disposed. */
+    fun yieldMap() {
+        pause()
+        val version = pausedRevision
+        if (window != null && version != null && deck.streetPaused &&
+            version == container.offlineLibrary.revision.value && container.baiduStreetConsent.agreed.value == true &&
+            !container.isOffline() && settings?.navigating != true) {
+            deck.detachStreet(version)?.let { window.park(this, it) }
+        }
+        releasePage()
+        window?.leave(this)
+    }
+
     fun close() {
-        pause(keepNavigation = false)
+        if (closed) return
+        closed = true
+        yieldMap()
         pausedWatch?.cancel()
         page.close()
         deck.removeOnLayoutChangeListener(resize)
@@ -330,6 +401,7 @@ internal class SampleController(
     private fun camera() = layout?.let { BusinessCamera(position, it, revision) }
 
     private fun move(next: DiscoveryCameraPosition, manual: Boolean = false) {
+        if (closed) return
         position = next
         revision++
         // A pinch may send several moves before the worker finishes checking the last one.
@@ -420,13 +492,19 @@ internal class SampleController(
     private fun evaluate() {
         val requested = camera() ?: return
         val config = settings ?: return
-        if (!foreground || hasMaps == null) return
+        if (!foreground || closed || hasMaps == null) return
+        if (!config.layersReady) {
+            deferFrame()
+            return
+        }
         work?.cancel()
         trial?.authorize(null)
         deck.removeCallbacks(tick)
         val intent = page.interrupt()
         // Pending business targets might never have been issued on the visible surface.
-        val sweptFrom = deck.visibleCamera.takeIf { page.active?.view?.engine == Engine.MAINLAND }
+        val retained = window?.parked
+        val sweptFrom = deck.streetCamera ?: retained?.camera
+            ?: deck.visibleCamera.takeIf { page.active?.view?.engine == Engine.MAINLAND }
         val busy = touching || flight || config.cardMoving
         pendingQuestion = false
         val requireGlobal = globalFlight
@@ -437,6 +515,13 @@ internal class SampleController(
             } else requested
             val coverage = index?.check(camera, sweptFrom, ::margins)
                 ?: CoverageResult(camera.version, Coverage.UNKNOWN, Coverage.UNKNOWN)
+            // A paused texture has no live grant to fall back on. A resize or a
+            // displacement without a current proof requires a fresh entry check.
+            if (deck.streetPaused && (sweptFrom == null || coverage.permittedPrevious != sweptFrom.version)) {
+                releasePage()
+                evaluate()
+                return@launch
+            }
             if (pendingZoomOut) {
                 pendingZoomOut = false
                 position = camera.position
@@ -448,6 +533,15 @@ internal class SampleController(
             val request = ViewRequest(snapshot, coverage, access, interaction = Interaction(
                 touching = touching, animating = flight, cardMoving = config.cardMoving, forceGlobal = requireGlobal,
             ))
+            if (retained != null && window.parked === retained) {
+                val inherited = retained.dark == art.dark && offlineRevision == retained.offlineRevision &&
+                    page.inheritStreet(request, intent, retained.camera) { frame ->
+                        if (!window.take(this@SampleController, retained)) return@inheritStreet false
+                        deck.inheritStreet(frame, retained)
+                        true
+                    }
+                if (!inherited) window.discard()
+            }
             if (trial != null && request.decide(page.active?.view?.engine).target == Engine.MAINLAND) {
                 trial.authorize(camera, offlineRevision)
             }
@@ -527,10 +621,13 @@ internal class SampleController(
             }
         }
         val value = status
-        if (value.ready && foreground) deck.restoreInput()
+        if (value.ready && foreground) {
+            deck.restoreInput()
+            (art.page as? RoutePageOverlay)?.refreshNative()
+        }
         deck.coverMessage(value, layout)
         deck.invalidate()
-        onStatus(value)
+        if (!closed) onStatus(value)
         if (followUpdates.waiting && page.selectable && !page.switching) {
             deck.removeCallbacks(followTick)
             deck.postOnAnimation(followTick)
@@ -548,13 +645,13 @@ internal class SampleController(
     }
 
     override fun rendered(frame: Frame, proof: RenderProof) {
-        if (frame != page.active && frame != page.candidate) return
+        if (!foreground || closed || frame != page.active && frame != page.candidate) return
         deck.prepare(frame) { acceptFrame(frame, proof) }
     }
 
     private fun acceptFrame(frame: Frame, proof: RenderProof) {
-        if (frame != page.active && frame != page.candidate) return
-        if (frame == page.candidate) lastAlignment = proof.alignment
+        if (!foreground || closed || frame != page.active && frame != page.candidate) return
+        if (frame == page.candidate || frame == page.active) lastAlignment = proof.alignment
         page.rendered(frame, proof)
         if (page.candidate == null && !page.waitingForFrame) {
             timeout?.cancel()

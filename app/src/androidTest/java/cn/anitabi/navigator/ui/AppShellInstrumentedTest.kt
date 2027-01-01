@@ -45,6 +45,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -191,6 +192,46 @@ class AppShellInstrumentedTest {
             composeRule.onNodeWithContentDescription(CommonCopy.REMOVE).performClick()
             composeRule.onNodeWithText(TripCopy.EMPTY).assertIsDisplayed()
             composeRule.onNodeWithTag(TestTags.TRIP_PILL).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun pausedPointAndPlannerReturnToTheRightCardWithTheSameDraft() {
+        val name = SyntheticDiscoveryFixture.FIRST_POINT_NAME
+        val trips = application.container.plannerDraftRepository
+        val navigation = NavigationRuntime.state.value.idInHand
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun awayAndBack() {
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                composeRule.waitForIdle()
+            }
+            awaitHome()
+            openSearchedPoint(name)
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(TestTags.DISCOVERY_POINT_SELECT).performClick()
+            awayAndBack()
+            assertLayer(name)
+            composeRule.onNodeWithText(PointCopy.ADDED).assertIsDisplayed()
+            Espresso.pressBack()
+            composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertTextContains(name)
+            Espresso.pressBack()
+            composeRule.onNodeWithTag(TestTags.TRIP_PILL).performClick()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag(TestTags.TRIP_PLAN).assertIsEnabled().performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag(TestTags.PLANNER_SETTINGS).fetchSemanticsNodes().isNotEmpty()
+            }
+            val draft = requireNotNull(trips.state.value.draft)
+            awayAndBack()
+            composeRule.onNodeWithTag(TestTags.PLANNER_SETTINGS).assertIsDisplayed()
+            assertEquals(draft, trips.state.value.draft)
+            Espresso.pressBack()
+            awaitShell()
+            assertLayer(TripCopy.TITLE)
+            composeRule.onNodeWithText(name).assertIsDisplayed()
+            assertEquals(draft, trips.state.value.draft)
+            assertEquals(navigation, NavigationRuntime.state.value.idInHand)
         }
     }
 
