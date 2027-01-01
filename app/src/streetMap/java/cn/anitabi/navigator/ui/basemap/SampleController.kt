@@ -12,6 +12,8 @@ import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.PilgrimagePoint
+import cn.anitabi.navigator.navigation.NavigationRuntime
+import cn.anitabi.navigator.ui.map.MemoryShortage
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryMapPadding
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +22,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -82,6 +88,7 @@ internal class SampleController(
     }
     private var moved = false
     private var flight = false
+    private var globalFlight = false
     private var pendingZoomOut = false
     var onMovedByUser: () -> Unit = {}
     var onTouchStart: () -> Unit = {}
@@ -131,8 +138,7 @@ internal class SampleController(
                 onMovedByUser()
             }
             val turn = when (settings?.scene) {
-                // A two-finger pinch usually has a few degrees of incidental twist. The live
-                // trial is north-up until both SDKs' rotation conventions have been measured.
+                // Ignore incidental twist. Only the guidance camera turns a live street map.
                 Scene.SAMPLE, Scene.DISCOVERY -> if (live) 0f else rotation
                 else -> 0f
             }
@@ -161,14 +167,15 @@ internal class SampleController(
         }
         if (old?.followLeg != value.followLeg || old?.navigating != value.navigating) followUpdates.take()
         deck.simulateTimeout = value.simulateTimeout
-        if (!value.enabled || value.consent != true || value.scene == Scene.PICK_EMPTY) stopStreet()
+        if (!value.enabled || value.consent != true || value.scene == Scene.PICK_EMPTY ||
+            (!value.navigating && deck.streetPaused)) stopStreet()
         if (old?.padding != value.padding) sizeChanged() else evaluate()
     }
 
     private fun stopStreet() {
         trial?.authorize(null)
         work?.cancel()
-        if (page.active?.view?.engine == Engine.MAINLAND) page.background() else page.interrupt()
+        if (page.active?.view?.engine == Engine.MAINLAND) releasePage() else page.interrupt()
         publish()
     }
 
@@ -181,7 +188,7 @@ internal class SampleController(
         if (w <= padding.left + padding.right || h <= padding.top + padding.bottom) {
             layout = null
             work?.cancel()
-            page.background()
+            releasePage()
             publish()
             return
         }
@@ -191,6 +198,8 @@ internal class SampleController(
 
     fun resume() {
         if (foreground) return
+        pausedWatch?.cancel()
+        pausedWatch = null
         foreground = true
         if (trial != null) {
             observeNetwork()
@@ -201,7 +210,7 @@ internal class SampleController(
                 if (offlineRevision != null && version != offlineRevision) {
                     hasMaps = null
                     // The current global style was built with the previous offline library.
-                    page.background()
+                    releasePage()
                     stopStreet()
                     accessVersion++
                 }
@@ -218,6 +227,26 @@ internal class SampleController(
     }
 
     private var offlineWatch: Job? = null
+    private var pausedWatch: Job? = null
+
+    /** Compose may stop collecting while the Activity is hidden. A revocation, changed
+     * offline library, stopped trip or memory pressure must still release the SDK view. */
+    private fun watchPausedStreet(trip: String, version: Int?) {
+        val memory = MemoryShortage { if (deck.streetPaused) stopStreet() }
+        pausedWatch = scope.launch {
+            deck.context.registerComponentCallbacks(memory)
+            try {
+                combine(container.baiduStreetConsent.agreed, container.offlineLibrary.revision,
+                    NavigationRuntime.state.map { it.idInHand }.distinctUntilChanged()) { allowed, offline, current ->
+                    allowed != true || offline != version || current != trip
+                }.first { invalid -> invalid }
+                if (deck.streetPaused) stopStreet()
+            } finally {
+                deck.context.unregisterComponentCallbacks(memory)
+            }
+        }
+    }
+
     private fun observeNetwork() {
         val service = connectivity ?: return
         var current = service.activeNetwork
@@ -238,8 +267,30 @@ internal class SampleController(
         }
     }
 
-    fun pause() {
+    private fun releasePage() {
+        // Revocation and a layout with no usable content can cancel an animator without
+        // pausing the Activity. Do not leave its busy or source lock on the next view.
+        flight = false
+        globalFlight = false
+        pausedWatch?.cancel()
+        pausedWatch = null
+        page.background()
+    }
+
+    fun pause(keepNavigation: Boolean = true) {
+        if (!foreground) return
         foreground = false
+        val trip = NavigationRuntime.state.value.idInHand
+        val version = offlineRevision
+        val paused = if (keepNavigation && live && trip != null && settings?.navigating == true &&
+            !page.holdingPrevious && hasMaps == false && container.baiduStreetConsent.agreed.value == true &&
+            version == container.offlineLibrary.revision.value) {
+            try {
+                deck.pauseNavigation()
+            } catch (_: RuntimeException) {
+                null
+            }
+        } else null
         deck.removeCallbacks(followTick)
         followUpdates.take()
         trial?.authorize(null)
@@ -247,7 +298,6 @@ internal class SampleController(
         watcher = null
         hasMaps = null
         offlineRevision = null
-        flight = false
         pendingZoomOut = false
         work?.cancel()
         offlineWatch?.cancel()
@@ -255,12 +305,18 @@ internal class SampleController(
         deck.gestures?.cancel()
         touching = false
         down = null
-        page.background()
+        if (paused != null && trip != null) {
+            flight = false
+            globalFlight = false
+            page.background(paused)
+            watchPausedStreet(trip, version)
+        } else releasePage()
         publish()
     }
 
     fun close() {
-        pause()
+        pause(keepNavigation = false)
+        pausedWatch?.cancel()
         page.close()
         deck.removeOnLayoutChangeListener(resize)
         deck.gestures = null
@@ -273,7 +329,7 @@ internal class SampleController(
 
     private fun camera() = layout?.let { BusinessCamera(position, it, revision) }
 
-    private fun move(next: DiscoveryCameraPosition, forceGlobal: Boolean = false, manual: Boolean = false) {
+    private fun move(next: DiscoveryCameraPosition, manual: Boolean = false) {
         position = next
         revision++
         // A pinch may send several moves before the worker finishes checking the last one.
@@ -281,16 +337,33 @@ internal class SampleController(
         pendingZoomOut = manual && settings?.navigating == true && page.active?.view?.engine == Engine.MAINLAND &&
             deck.visibleCamera?.let { next.zoom < it.position.zoom } == true
         if (!pendingZoomOut) onPosition(next)
-        evaluate(forceGlobal)
+        evaluate()
+    }
+
+    /** Decide whether an existing street texture can carry the whole locate animation.
+     * The callback never grants SDK access and may be cancelled by a newer UI command. */
+    fun checkLocate(destination: DiscoveryCameraPosition, result: (Boolean) -> Unit): Job = scope.launch {
+        val from = camera()
+        val source = page.active?.view
+        val visible = deck.visibleCamera
+        val local = if (foreground && from != null && visible != null && source?.engine == Engine.MAINLAND &&
+            !page.holdingPrevious && settings?.scene == Scene.DISCOVERY) {
+            // A fresh fix can supersede a cached one while its last frame is still in flight.
+            val index = simulation ?: approvedCoverage()
+            index.coversLocate(from, from.copy(position = destination), ::margins) &&
+                (from == visible || index.check(from, visible, ::margins).keep == Coverage.INSIDE)
+        } else false
+        result(local && foreground && source === page.active?.view && from == camera())
     }
 
     /** Every external camera, including each flight leg, goes through the same preflight as gestures. */
     fun place(target: DiscoveryCameraPosition, globalOnly: Boolean = false, animating: Boolean = false) {
         followUpdates.take()
         flight = animating
+        globalFlight = globalOnly
         if (touching && settings?.followLeg != null) return
         down = null
-        move(target.flatPosition(), forceGlobal = globalOnly)
+        move(target.flatPosition())
     }
 
     fun follow(target: DiscoveryCameraPosition) {
@@ -344,7 +417,7 @@ internal class SampleController(
     private fun margins(camera: BusinessCamera) = if (live) MainlandCoverage.margins(camera)
         else Margins(128f * density, 64f * density)
 
-    private fun evaluate(forceGlobal: Boolean = false) {
+    private fun evaluate() {
         val requested = camera() ?: return
         val config = settings ?: return
         if (!foreground || hasMaps == null) return
@@ -356,9 +429,9 @@ internal class SampleController(
         val sweptFrom = deck.visibleCamera.takeIf { page.active?.view?.engine == Engine.MAINLAND }
         val busy = touching || flight || config.cardMoving
         pendingQuestion = false
-        val requireGlobal = forceGlobal || flight
+        val requireGlobal = globalFlight
         work = scope.launch {
-            val index = simulation ?: if (flight) null else trial?.coverage()
+            val index = simulation ?: if (flight && requireGlobal) null else trial?.coverage()
             val camera = if (pendingZoomOut && config.navigating && !requireGlobal && sweptFrom != null && index != null) {
                 index.limitZoomOut(sweptFrom, requested, ::margins)
             } else requested
@@ -370,8 +443,8 @@ internal class SampleController(
                 onPosition(position)
             }
             val snapshot = camera.snapshot(config.anchor, camera.position.center.takeIf { config.followLeg != null },
-                config.scene)
-            val access = access(config, camera)
+                config.scene, navigating = config.navigating)
+            val access = access(config, snapshot)
             val request = ViewRequest(snapshot, coverage, access, interaction = Interaction(
                 touching = touching, animating = flight, cardMoving = config.cardMoving, forceGlobal = requireGlobal,
             ))
@@ -399,7 +472,7 @@ internal class SampleController(
         }
     }
 
-    private fun access(config: SampleSettings, camera: BusinessCamera): Access {
+    private fun access(config: SampleSettings, snapshot: CameraSnapshot): Access {
         // "Online" and "keyBound" are fake prerequisites for the in-memory simulator only.
         val base = if (trial == null) Access(
             scenes = setOf(config.scene), globalAllowed = true, online = true, channelAllowed = true,
@@ -410,7 +483,7 @@ internal class SampleController(
                 deck.context.checkSelfPermission(android.Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
             current.copy(
                 keyBound = BuildConfig.BAIDU_API_KEY_CONFIGURED && current.keyBound,
-                sdkAvailable = current.sdkAvailable && camera.position.bearing == 0f && watcher != null,
+                sdkAvailable = current.sdkAvailable && snapshot.streetPoseSupported && watcher != null,
                 online = online,
                 globalAllowed = hasMaps != null && current.globalAllowed && trial.globalRights.permits(
                     hasToken = trial.globalToken != null, hasMaps = hasMaps == true, online = online,
@@ -431,7 +504,9 @@ internal class SampleController(
             waiting = pending
             timeout?.cancel()
             timeout = if (pending == null) null else scope.launch {
-                delay(page.remainingMs.coerceAtLeast(1L))
+                do {
+                    delay(page.remainingMs.coerceAtLeast(1L))
+                } while (waiting == pending && page.remainingMs > 0L)
                 if (waiting == pending) {
                     page.tick()
                     publish()
@@ -448,16 +523,27 @@ internal class SampleController(
                     delay((page.retryDelayMs ?: break).coerceAtLeast(1L))
                 } while ((page.retryDelayMs ?: 0L) > 0L)
                 timeoutRetry = null
-                if (foreground && !touching && !flight && page.takeTimeoutRetry()) evaluate()
+                if (foreground && !touching && !flight && page.takeStreetRetry()) evaluate()
             }
         }
         val value = status
+        if (value.ready && foreground) deck.restoreInput()
         deck.coverMessage(value, layout)
         deck.invalidate()
         onStatus(value)
         if (followUpdates.waiting && page.selectable && !page.switching) {
             deck.removeCallbacks(followTick)
             deck.postOnAnimation(followTick)
+        }
+    }
+
+    override fun streetLaidOut(frame: Frame) = page.streetLaidOut(frame)
+    override fun awaitingRender(frame: Frame) = page.awaitingRender(frame)
+
+    override fun globalPose(frame: Frame, alignment: Alignment?) {
+        if (page.observeGlobal(frame, alignment)) {
+            deck.removeCallbacks(tick)
+            deck.postOnAnimation(tick)
         }
     }
 
@@ -483,9 +569,9 @@ internal class SampleController(
             page.active == null) showSources()
     }
 
-    override fun failed(frame: Frame) {
+    override fun failed(frame: Frame, cause: Reason) {
         if (frame != page.active && frame != page.candidate) return
-        page.fail(frame)
+        page.fail(frame, cause)
         publish()
     }
 }

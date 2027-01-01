@@ -26,6 +26,8 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
     private var progress = RouteProgress()
     private var user: RouteUser? = null
     var owner: SampleController? = null
+    /** Device tests count overlay draws, including those between touch down and camera idle. */
+    var onRouteDraw: ((MapLease, Int) -> Unit)? = null
     var baiduLinesDrawn = 0
         private set
     override var revision by mutableLongStateOf(0L)
@@ -49,7 +51,12 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
         }
         icons = bitmaps
         progress = part
+        refreshNative()
         owner?.deck?.invalidate()
+    }
+
+    fun refreshNative() {
+        owner?.deck?.displayedRouteLines?.update(drawing, progress)
     }
 
     fun updateUser(next: RouteUser?) {
@@ -58,11 +65,10 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
     }
 
     override fun draw(canvas: Canvas, view: MapLease, camera: BusinessCamera, surface: SampleSurface) {
-        baiduLinesDrawn = 0
-        val native = view.engine == Engine.MAINLAND && surface is BaiduStreetSurface &&
-            owner?.deck?.owner === view && surface.hasTilesFor(view)
+        val native = owner?.deck?.takeIf { it.owner === view }?.displayedRouteLines
+        baiduLinesDrawn = native?.count ?: 0
         fun drawStroke(stroke: RouteStroke) {
-            if (stroke.requiresBaiduTiles && !native) return
+            if (stroke.requiresBaiduTiles && native?.useCanvas != true) return
             line(canvas, stroke, surface)
         }
         user?.let { brush.halo(canvas, it.point, it.accuracyMeters, it.haloColor, surface) }
@@ -78,6 +84,7 @@ internal class RoutePageOverlay(private val density: Float, dark: Boolean) : Pag
             }
         }
         user?.let { brush.user(canvas, it, camera, surface) }
+        onRouteDraw?.invoke(view, baiduLinesDrawn)
     }
 
     private fun line(canvas: Canvas, stroke: RouteStroke, surface: SampleSurface) {

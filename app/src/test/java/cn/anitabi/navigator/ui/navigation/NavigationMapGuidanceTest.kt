@@ -21,15 +21,22 @@ import org.junit.Test
 /** What the buttons on the map ask of it. */
 class NavigationMapGuidanceTest {
     @Test
-    fun onlyBaiduLegsInTheStreetBuildNeedTheNorthUpCamera() {
+    fun baiduLegsStayLevelAndFollowTheUsersOrientation() {
         val baidu = plan.legs.first().copy(provider = cn.anitabi.navigator.core.model.MapProvider.BAIDU)
         val mixed = plan.copy(legs = listOf(baidu, plan.legs.last()))
-        assertTrue(mixed.streetNorthUp(0, installed = true))
-        assertFalse(mixed.streetNorthUp(0, installed = false))
-        assertFalse(mixed.streetNorthUp(1, installed = true))
-        assertFalse(mixed.streetNorthUp(2, installed = true))
+        assertTrue(mixed.needsFlatStreetCamera(0, installed = true))
+        assertFalse(mixed.needsFlatStreetCamera(0, installed = false))
+        assertFalse(mixed.needsFlatStreetCamera(1, installed = true))
+        assertFalse(mixed.needsFlatStreetCamera(2, installed = true))
         val legacy = mixed.copy(legs = listOf(plan.legs.first().copy(source = "Baidu transit")))
-        assertTrue(legacy.streetNorthUp(0, installed = true))
+        assertTrue(legacy.needsFlatStreetCamera(0, installed = true))
+        val state = onTheWay.copy(plan = mixed)
+        assertTrue(canTurnMap(mixed, state, NavigationKind.ROAD, java.time.Instant.EPOCH))
+        for (up in listOf(false, true)) {
+            val follow = mapGuidance(mixed, state, NavigationKind.ROAD, GuidanceView.FOLLOW, up)
+            assertEquals(up, follow.framing.isHeadingUp)
+            assertEquals(0.0, follow.framing.tilt, 0.0)
+        }
     }
 
     private val plan = with(NavigationFixtures) { plan(legs = listOf(leg(start, a, a.id), leg(a, b, b.id))) }

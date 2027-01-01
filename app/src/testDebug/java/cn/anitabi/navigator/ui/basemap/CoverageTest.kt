@@ -76,6 +76,25 @@ class CoverageTest {
         assertThrows(IllegalArgumentException::class.java) { Margins(0f, 0f) }
     }
 
+    @Test fun locateRequiresAContinuousMainlandPathAtTheWidestZoom() = runBlocking {
+        val area = cover(land.copy(holes = listOf(cut)))
+        val from = camera(12f, point = GeoPoint(6.0, 3.0))
+        val close = camera(16f, point = GeoPoint(6.04, 3.06))
+        val beyond = camera(16f, point = GeoPoint(6.0, 8.0))
+        assertTrue(area.coversLocate(from, close))
+        assertTrue(area.coversLocate(from, close.copy(position = close.position.copy(zoom = 12f))))
+        assertEquals(Coverage.INSIDE, area.check(beyond).entry)
+        assertFalse(area.coversLocate(from, beyond))
+        val edge = camera(19f, point = GeoPoint(6.0, 4.96))
+        assertEquals(Coverage.INSIDE, area.check(edge).entry)
+        assertFalse(area.coversLocate(from, edge))
+        assertFalse(area.coversLocate(close, from))
+        assertFalse(area.coversLocate(from, close.copy(layout = close.layout.copy(version = 2))))
+        assertFalse(area.coversLocate(from, camera(16f, point = GeoPoint(6.0, 16.0))))
+        assertFalse(area.coversLocate(from, camera(16f, point = GeoPoint(6.0, 179.99))))
+        assertFalse(ViewportCoverage.unavailable.coversLocate(from, close))
+    }
+
     @Test fun theSearchCardMayMoveOverAFrozenMapButTheSurfaceCannotChangeSize() = runBlocking {
         val index = cover(land, Area(AreaKind.EXCLUDED, box(4,4,6,6)))
         val from = camera(point = GeoPoint(2.0, 2.0))
@@ -129,6 +148,21 @@ class CoverageTest {
         assertEquals(Coverage.MIXED, area.check(wider, fixed).keep)
         assertEquals(focus.x, limit.project(point).x, .05f)
         assertEquals(focus.y, limit.project(point).y, .05f)
+    }
+
+    @Test fun aZoomAtAStableHeadingStillStopsBeforeAnExcludedArea() = runBlocking {
+        val area = cover(land)
+        val focus = ScreenPoint(351f, 711f)
+        for (bearing in listOf(45f, 90f, 270f, 359f)) {
+            val from = camera(13f, 1, GeoPoint(6.0, 6.0), bearing = bearing)
+            val target = from.move(focus, focus, -9f)
+            val result = area.limitZoomOut(from, target, MainlandCoverage::margins)
+            assertTrue(result.position.zoom > target.position.zoom)
+            assertEquals(bearing, result.position.bearing)
+            assertEquals(Coverage.INSIDE, area.check(result, from).keep)
+            val rotating = target.copy(position = target.position.copy(bearing = 35f))
+            assertSame(rotating, area.limitZoomOut(from, rotating, MainlandCoverage::margins))
+        }
     }
 
     @Test fun zoomLimitCannotTrapAPanOrKeepAnUnverifiedOrResizedMap() = runBlocking {

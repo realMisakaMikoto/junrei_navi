@@ -18,9 +18,9 @@ internal object NativeTouch {
     }
 
     /** The same drag by a finger that rests at [end] before it leaves, so that nothing is flung. */
-    fun drag(start: Offset, end: Offset, steps: Int = 12, stepMillis: Long = 25L) {
+    fun drag(start: Offset, end: Offset, steps: Int = 12, stepMillis: Long = 25L, afterEach: () -> Unit = {}) {
         val still = steps * stepMillis + REST_MILLIS
-        send(start, straight(start, end, steps, stepMillis) + (end to still), end, still, afterEach = {})
+        send(start, straight(start, end, steps, stepMillis) + (end to still), end, still, afterEach)
     }
 
     /** A real fingertip tap: it wobbles a couple of pixels inside the touch slop before lifting. */

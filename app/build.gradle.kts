@@ -118,7 +118,12 @@ require(allowedLabScenes.containsAll(enabledLabScenes)) { "Unrecognized basemap 
 val trialScope = liveBasemap && providers.gradleProperty("ANITABI_BASEMAP_REVIEW").orNull == "mainland-v1"
 val costBounded = liveBasemap && providers.gradleProperty("ANITABI_BASEMAP_BILLING").orNull in
     setOf("overseas-blocked", "zero-charge-cap")
-val labKey = if (trialScope && costBounded) (
+// The field APK has the installed app's pages and services but owns only the device-test identity.
+val fieldTest = providers.gradleProperty("ANITABI_FIELD_TEST").orNull == "true"
+require(!fieldTest || (streetScope && streetBounded && !signInternalTestApks && backendBaseUrl == productionBackendBaseUrl)) {
+    "Field tests need reviewed installed street maps, the standard backend and the debug certificate"
+}
+val labKey = if (trialScope && costBounded || fieldTest) (
     signingValue("ANITABI_BAIDU_DEVICE_TEST_KEY") ?: localProperties.getProperty("ANITABI_BAIDU_DEVICE_TEST_KEY")
         // Windows Notepad can append .txt when saving the independent device key. Read only that key.
         ?: rootProject.file("local.properties.txt").takeIf { it.isFile }?.reader(Charsets.UTF_8)?.use { file ->
@@ -127,9 +132,13 @@ val labKey = if (trialScope && costBounded) (
         }
     ).orEmpty().trim() else ""
 require(labKey.isEmpty() || Regex("[0-9A-Za-z]{16,64}").matches(labKey)) { "Invalid basemap test Android AK" }
-require(!basemapLab || labKey.isEmpty() || labKey != baiduApiKey) { "Do not reuse the main package AK in the lab" }
+require(!(basemapLab || fieldTest) || labKey.isEmpty() || labKey != baiduApiKey) { "Do not reuse the main package AK in the lab" }
 require(!basemapLab || !(signInternalTestApks || discoveryMeasurement || discoveryProfiling || draftRecoveryFixture)) {
     "The isolated basemap lab requires the local debug certificate and separate sample"
+}
+if (fieldTest) {
+    require(labKey.isNotBlank() && mapboxPublicToken.isNotBlank()) { "Field tests need the test AK and public map token" }
+    require(file("src/main/assets/approved_regions/territory_regions_v1.json").isFile) { "Missing territory data" }
 }
 // Debug builds are signed with another key, so a release can never replace them; they check for
 // updates only when asked in Settings, unless this is set for a local test of the automatic path.
@@ -160,8 +169,8 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 48
-        versionName = "0.6.16"
+        versionCode = 49
+        versionName = "0.6.17"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
@@ -231,6 +240,20 @@ android {
             )
             signingConfig = signingConfigs.findByName("release")
         }
+        if (fieldTest) {
+            create("fieldTest") {
+                initWith(getByName("release"))
+                matchingFallbacks += "release"
+                ndk.abiFilters += "arm64-v8a"
+                versionNameSuffix = "-r8"
+                applicationIdSuffix = ".baidutest"
+                signingConfig = signingConfigs.getByName("debug")
+                manifestPlaceholders["BAIDU_API_KEY"] = labKey
+                buildConfigField("boolean", "BAIDU_API_KEY_CONFIGURED", "true")
+                buildConfigField("boolean", "APP_STREETS", "true")
+                buildConfigField("boolean", "AUTO_UPDATE", "false")
+            }
+        }
     }
 
     compileOptions {
@@ -259,6 +282,10 @@ android {
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
     // FirebaseAnalytics requires INTERNET. The offline lab supplies a local no-op runtime.
     for (type in listOf("debug", "release")) sourceSets.getByName(type).kotlin.directories.add("src/online/java")
+    if (fieldTest) {
+        // Reuse just the no-op telemetry implementation. No lab Activity, map fixtures or location source.
+        sourceSets.getByName("fieldTest").kotlin.directories.add("src/basemap/java/cn/anitabi/navigator/telemetry")
+    }
     // Source fixtures never enter an installed build. Tests and the lab use exactly the same policy.
     sourceSets.getByName("testDebug").kotlin.directories.add("src/basemapFixtures/java")
     if (streetMaps) {
@@ -291,6 +318,11 @@ android {
 }
 
 // There is no Firebase application for the isolated package. Its manifest removes the init provider too.
+if (fieldTest) {
+    tasks.matching {
+        it.name == "processFieldTestGoogleServices" || it.name.startsWith("uploadCrashlytics")
+    }.configureEach { enabled = false }
+}
 if (basemapLab) {
     tasks.matching {
         it.name == "process${labSuffix}GoogleServices" ||
@@ -312,6 +344,7 @@ gradle.taskGraph.whenReady {
     val requestsReleaseArtifact = allTasks.any { task ->
         task.project == project && task.name in setOf("assembleRelease", "bundleRelease", "packageRelease")
     }
+    require(!fieldTest || !requestsReleaseArtifact) { "Build the device test and a release separately" }
     if (requestsReleaseArtifact && !releaseSigningReady) {
         throw GradleException(
             "Release signing is not configured. Keep the keystore outside the workspace and set ANITABI_* values.",

@@ -7,6 +7,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.ui.discovery.map.ScreenRect
 
 /** Kept above a change of renderer. No service, journey store or routing client is passed to a map. */
 internal class RoutePage(
@@ -22,6 +23,7 @@ internal class RoutePage(
     val onSize: (IntSize) -> Unit,
     val onMoved: () -> Unit,
     val onBearing: (Float) -> Unit,
+    val creditObstacles: List<ScreenRect>,
 ) {
     fun movedTo(position: RoutePose, placed: Boolean) {
         onBearing(position.bearing.toFloat())

@@ -8,6 +8,7 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.ui.discovery.map.*
 import cn.anitabi.navigator.ui.map.RingVertex
 import cn.anitabi.navigator.ui.map.locationBetween
+import kotlinx.coroutines.Job
 
 /** One adapter per discovery page. Its WGS-84 commands and callbacks outlive a change of textures. */
 internal class PageDiscoveryAdapter(
@@ -25,6 +26,7 @@ internal class PageDiscoveryAdapter(
     private var move: () -> Unit = {}
     private var settled: (() -> Unit)? = null
     private var animation: ValueAnimator? = null
+    private var checking: Job? = null
     private var cancelFlight: (() -> Unit)? = null
     private val global get() = overlay.global?.takeIf { host.deck.owner?.engine == Engine.GLOBAL }
     override val screenDots get() = overlay.screenDots
@@ -95,6 +97,16 @@ internal class PageDiscoveryAdapter(
 
     fun rendered(status: SampleStatus) {
         if (closed) return
+        if (status.reason == Reason.BACKGROUND && cancelFlight != null) {
+            cancelAnimation()
+            return
+        }
+        if (cancelFlight != null && settled != null && !status.ready && !status.loading &&
+            status.reason in setOf(Reason.TIMEOUT, Reason.FAILED, Reason.ALIGNMENT)) {
+            // A failed takeoff must not strand the old street frame in a global-only command.
+            stop()
+            return
+        }
         val active = host.deck.owner
         if (status.loading && !changing || active !== owner && !changing) {
             changing = true
@@ -115,14 +127,15 @@ internal class PageDiscoveryAdapter(
         }
     }
 
-    private fun place(at: DiscoveryCameraPosition, globalOnly: Boolean = false, done: (() -> Unit)? = null) {
+    private fun place(at: DiscoveryCameraPosition, done: (() -> Unit)? = null) {
         if (closed) return
-        stop()
+        cancelAnimation()
         settled = done
-        host.place(at, globalOnly)
+        host.place(at)
     }
 
-    override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) = place(position, done = onSettled)
+    override fun restore(position: DiscoveryCameraPosition, onSettled: () -> Unit) =
+        place(position.restoredDiscoveryView(), done = onSettled)
 
     override fun focus(coordinate: GeoPoint, zoom: Float, content: ScreenRect, minimallyPan: Boolean, onSettled: () -> Unit) {
         val current = host.currentCamera
@@ -148,57 +161,79 @@ internal class PageDiscoveryAdapter(
 
     override fun resetBearing(onSettled: () -> Unit) = place(camera().copy(bearing = 0f), done = onSettled)
 
-    override fun nudge(coordinate: GeoPoint, content: ScreenRect, onSettled: () -> Unit) =
-        place(camera().copy(center = coordinate), done = onSettled)
+    override fun nudge(coordinate: GeoPoint, content: ScreenRect, onSettled: () -> Unit) {
+        // The flat business camera already centres on the content. The final flight frame
+        // proved this exact centre, including any projection correction.
+        if (camera().center == coordinate && host.status.ready) onSettled()
+        else place(camera().copy(center = coordinate), done = onSettled)
+    }
 
-    /** The whole flight, including the first intermediate frame, belongs to the global renderer.
-     * A destination is never issued to a street view before its full extent has been checked.
-     */
     override fun animate(center: GeoPoint, zoom: Float, durationMillis: Int, onFinish: () -> Unit, onCancel: () -> Unit) {
         if (closed) return onCancel()
-        stop()
+        cancelAnimation()
         val start = camera()
+        val end = start.copy(center = center, zoom = zoom)
         cancelFlight = onCancel
-        settled = {
-            val animator = ValueAnimator.ofFloat(0f, 1f)
-            animation = animator
-            animator.duration = durationMillis.toLong()
-            animator.addUpdateListener {
-                if (animation === animator) {
-                    val fraction = it.animatedFraction
-                    val pos = start.copy(center = locationBetween(start.center, center, fraction),
-                        zoom = start.zoom + (zoom - start.zoom) * fraction)
-                    host.place(pos, globalOnly = true, animating = true)
-                }
+        checking = host.checkLocate(end) { local ->
+            if (closed || cancelFlight !== onCancel) return@checkLocate
+            val fly = { runAnimation(start, end, durationMillis, !local, onFinish) }
+            if (local || host.status.let { it.engine == Engine.GLOBAL && it.ready }) {
+                fly()
+            } else {
+                // No intermediate camera can be sent to a street view on an unchecked path.
+                settled = fly
+                host.place(start, globalOnly = true)
             }
-            animator.addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (this@PageDiscoveryAdapter.animation !== animator) return
-                    this@PageDiscoveryAdapter.animation = null
-                    settled = {
-                        cancelFlight = null
-                        onFinish()
-                        if (!closed && cancelFlight == null && settled == null) host.refresh()
-                    }
-                    host.place(start.copy(center = center, zoom = zoom), globalOnly = true)
-                }
-            })
-            animator.start()
         }
-        host.place(start, globalOnly = true)
+    }
+
+    private fun runAnimation(
+        start: DiscoveryCameraPosition, end: DiscoveryCameraPosition, durationMillis: Int,
+        globalOnly: Boolean, onFinish: () -> Unit,
+    ) {
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        animation = animator
+        animator.duration = durationMillis.toLong()
+        animator.addUpdateListener {
+            if (animation === animator) {
+                val fraction = it.animatedFraction
+                val pos = start.copy(center = locationBetween(start.center, end.center, fraction),
+                    zoom = start.zoom + (end.zoom - start.zoom) * fraction)
+                host.place(pos, globalOnly = globalOnly, animating = true)
+            }
+        }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (this@PageDiscoveryAdapter.animation !== animator) return
+                this@PageDiscoveryAdapter.animation = null
+                settled = {
+                    cancelFlight = null
+                    onFinish()
+                }
+                // The final viewport is independent of the source used for motion. Do not
+                // wait for a second global command before checking it for street coverage.
+                host.place(end)
+            }
+        })
+        animator.start()
     }
 
     override fun stop() {
+        val interrupted = cancelFlight != null
+        cancelAnimation()
+        if (interrupted && !closed) host.place(camera())
+    }
+
+    private fun cancelAnimation() {
         settled = null
+        checking?.cancel()
+        checking = null
         val active = animation
         animation = null
         active?.cancel()
         val cancelled = cancelFlight
         cancelFlight = null
-        if (cancelled != null) {
-            if (!closed) host.place(camera(), globalOnly = true)
-            cancelled()
-        }
+        cancelled?.invoke()
     }
 
     override fun addDotOverlay(source: DiscoveryDotSource, zIndex: Float, onTile: () -> Unit): DiscoveryDotOverlay {

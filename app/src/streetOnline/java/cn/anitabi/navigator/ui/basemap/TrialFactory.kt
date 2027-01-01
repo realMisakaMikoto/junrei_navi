@@ -32,8 +32,14 @@ internal class DeviceTrial(
     private var accepted: BusinessCamera? = null
     private var checkedRevision: Int? = null
     override suspend fun coverage() = MainlandIndex.shared(app).await()
-    override val globalRights = GlobalRights(mapboxForAudience = BuildConfig.APPLICATION_ID == "cn.anitabi.navigator",
-        openFreeMapForAudience = true, downloadedMaps = true)
+    // The full field build uses the same reviewed public style as the installed app.
+    // The separate map-only lab still uses OpenFreeMap, even with the same device ID.
+    override val globalRights = GlobalRights(
+        mapboxForAudience = BuildConfig.APPLICATION_ID == "cn.anitabi.navigator" ||
+            (BuildConfig.APPLICATION_ID == "cn.anitabi.navigator.baidutest" && BuildConfig.BUILD_TYPE == "fieldTest" &&
+                BuildConfig.TRIAL_SCOPE && BuildConfig.TRIAL_COST_BOUNDED),
+        openFreeMapForAudience = true, downloadedMaps = true,
+    )
     override val projection = StreetProjection()
     override val access: Access get() = Access(
         enabled = true, scenes = allowedScenes, globalAllowed = true,

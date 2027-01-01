@@ -45,6 +45,30 @@ internal class SampleDeck(
     val verifiedStreet get() = current?.let { lease ->
         (surfaces[lease] as? BaiduStreetSurface)?.let { it.hasTilesFor(lease) && it.stillPermitted() }
     } == true
+    // Never hand a route to a candidate, to the global view, or to a retired surface.
+    val displayedRouteLines: BaiduRouteLines? get() {
+        val lease = current ?: return null
+        val street = surfaces[lease] as? BaiduStreetSurface ?: return null
+        return street.routeLines?.takeIf { street.hasVisibleTiles(lease) }
+    }
+    val streetPaused get() = (surfaces[current] as? BaiduStreetSurface)?.paused == true
+
+    fun pauseNavigation(): MapLease? {
+        val lease = current ?: return null
+        val surface = surfaces[lease] as? BaiduStreetSurface ?: return null
+        preparing.remove(lease)?.cancel()
+        if (!surface.pauseNavigation(lease)) return null
+        isEnabled = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        return lease
+    }
+
+    fun restoreInput() {
+        if (isEnabled || streetPaused) return
+        isEnabled = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
     val nativeFrames = NativeFrames()
     val copyright get() = surfaces[current]?.copyright
     val approval get() = surfaces[current]?.approval
@@ -64,7 +88,7 @@ internal class SampleDeck(
         cover.setPadding(padding.left, padding.top, padding.right, padding.bottom)
         val words = when {
             status.loading -> ""
-            status.reason in setOf(Reason.TIMEOUT, Reason.FAILED, Reason.ALIGNMENT, Reason.OFFLINE,
+            status.reason in setOf(Reason.TIMEOUT, Reason.TILES, Reason.FAILED, Reason.ALIGNMENT, Reason.OFFLINE,
                 Reason.KEY, Reason.SPECIAL) -> when (status.reason) {
                     Reason.OFFLINE -> "网络不可用，恢复连接后会重新检查。"
                     Reason.SPECIAL -> "当前范围未获准显示底图。"
@@ -106,11 +130,12 @@ internal class SampleDeck(
     // The single-tap confirmation in LabGestures reaches performClick via confirmedTap.
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        gestures?.touch(event)
+        if (isEnabled && !streetPaused) gestures?.touch(event)
         return true
     }
 
     override fun performClick(): Boolean {
+        if (!isEnabled || streetPaused) return false
         super.performClick()
         val page = art.page
         if (page == null) onPin() else visibleCamera?.let { page.tap(it.layout.content.center, false) }
@@ -118,7 +143,7 @@ internal class SampleDeck(
     }
 
     fun confirmedTap(point: ScreenPoint) {
-        if (surfaces[current]?.tapSource(point) == true) return
+        if (!isEnabled || streetPaused || surfaces[current]?.tapSource(point) == true) return
         if (art.page != null) {
             art.page.tap(point, false)
             return
@@ -206,7 +231,7 @@ internal class SampleDeck(
         val surface = requireNotNull(surfaces[view])
         check(previous == current)
         if (view.engine == Engine.MAINLAND && trial != null) {
-            check(surface is BaiduStreetSurface && surface.stillPermitted())
+            check(surface is BaiduStreetSurface && surface.hasTilesFor(view) && surface.stillPermitted())
         }
         surfaces[previous]?.view?.apply {
             isEnabled = false
@@ -220,6 +245,7 @@ internal class SampleDeck(
             isEnabled = true
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
+        (art.page as? RoutePageOverlay)?.refreshNative()
         invalidate()
     }
 
@@ -249,6 +275,7 @@ internal class SampleDeck(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        if (streetPaused) return
         val surface = surfaces[current]
         if (surface == null) {
             drawsWithoutMap++

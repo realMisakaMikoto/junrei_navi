@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,7 +44,11 @@ import cn.anitabi.navigator.core.navigation.Guidance
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.GuidanceCopy
+import cn.anitabi.navigator.ui.discovery.map.ScreenPoint
+import cn.anitabi.navigator.ui.discovery.map.ScreenRect
 import cn.anitabi.navigator.ui.map.GuidanceView
+import cn.anitabi.navigator.ui.map.LocalRouteMapHost
+import cn.anitabi.navigator.ui.map.RouteMapHost
 import cn.anitabi.navigator.ui.setContentIn
 import cn.anitabi.navigator.ui.sheet.SheetInsets
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -63,6 +68,38 @@ class NavigationOverlayTest {
 
     /** The heights the map was told to keep clear for the banner. */
     private val told = mutableListOf<Dp>()
+
+    @Test
+    fun routeHostReceivesTheMeasuredRecenterObstacleOnlyWhileItIsShown() {
+        val trip = plan()
+        val gap = SheetInsets(liveBottom = 238.dp, settledBottom = 238.dp, start = 0.dp, expanded = false)
+        var obstacles = emptyList<ScreenRect>()
+        val host = RouteMapHost { page, modifier ->
+            SideEffect { obstacles = page.creditObstacles }
+            Box(modifier)
+            null
+        }
+        map.movedByUser()
+        composeRule.setContentIn(380.dp, 760.dp, 1.2f) {
+            Box(Modifier.fillMaxSize().testTag(WINDOW)) {
+                CompositionLocalProvider(LocalRouteMapHost provides host) {
+                    NavigationBackground(trip, state, NavigationKind.ROAD, guidanceMapPadding(gap, 0.dp), map, false)
+                }
+                NavigationOverlay(trip, state, NavigationKind.ROAD, map, GuidanceSettings(), gap, false) {}
+            }
+        }
+        val origin = composeRule.onNodeWithTag(WINDOW).fetchSemanticsNode().boundsInRoot.topLeft
+        val button = composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertIsDisplayed()
+        val center = button.fetchSemanticsNode().boundsInRoot.center - origin
+        val point = ScreenPoint(center.x, center.y)
+        composeRule.runOnIdle { assertTrue(obstacles.any { it.contains(point) }) }
+        button.performClick()
+        composeRule.onNodeWithTag(TestTags.NAVIGATION_RECENTER).assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertEquals(GuidanceView.FOLLOW, map.view)
+            assertTrue(obstacles.none { it.contains(point) })
+        }
+    }
 
     @Test
     fun onItsSideNothingLiesUnderTheBarsOfThePhone() {

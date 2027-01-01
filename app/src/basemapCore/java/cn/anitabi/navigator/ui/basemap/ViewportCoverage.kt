@@ -134,13 +134,29 @@ internal class ViewportCoverage private constructor(
         CoverageResult(camera.version, entry, keep, stillPermitted?.version)
     }
 
+    /** A one-leg locate only pans and zooms in. Bound the linear latitude/longitude path
+     * at the widest scale, reserving the larger ground margin at both ends. A bridge, a
+     * wrap or a gap anywhere in this envelope requires the global map before takeoff.
+     * This is for choosing the animator only. Each actual street frame still needs check(). */
+    suspend fun coversLocate(
+        start: BusinessCamera, end: BusinessCamera, margins: (BusinessCamera) -> Margins = MainlandCoverage::margins,
+    ): Boolean = withContext(Dispatchers.Default) {
+        if (start.layout != end.layout || start.position.bearing != 0f || end.position.bearing != 0f ||
+            !start.flat || !end.flat || end.position.zoom < start.position.zoom) return@withContext false
+        val wide = end.copy(position = end.position.copy(zoom = start.position.zoom))
+        val padding = maxOf(margins(start).enterPx, margins(wide).enterPx)
+        val first = start.footprint(padding) ?: return@withContext false
+        val last = wide.footprint(padding) ?: return@withContext false
+        classify(first.including(last)) == Coverage.INSIDE
+    }
+
     /** Only for a direct navigation zoom-out from an already eligible view. Never crop a
      * requested route overview, a pan or a search. The caller checks the result again before use. */
     suspend fun limitZoomOut(
         previous: BusinessCamera, requested: BusinessCamera, margins: (BusinessCamera) -> Margins,
     ): BusinessCamera = withContext(Dispatchers.Default) {
         if (previous.layout != requested.layout || !previous.flat || !requested.flat ||
-            previous.position.bearing != 0f || requested.position.bearing != 0f ||
+            previous.position.bearing != requested.position.bearing ||
             requested.position.zoom >= previous.position.zoom) return@withContext requested
         val old = previous.footprint(margins(previous).keepPx) ?: return@withContext requested
         val end = requested.footprint(margins(requested).keepPx) ?: return@withContext requested

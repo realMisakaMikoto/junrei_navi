@@ -50,7 +50,7 @@ internal data class Interaction(
 
 internal enum class Reason {
     DISABLED, OFFLINE_MAP, OFFLINE, UNSUPPORTED, CONSENT, CHANNEL, KEY, SDK, COST, AREA, SPECIAL,
-    COMMAND, STREET, LOADING, TIMEOUT, FAILED, ALIGNMENT, BACKGROUND, CLOSED,
+    COMMAND, STREET, LOADING, TIMEOUT, TILES, FAILED, ALIGNMENT, BACKGROUND, CLOSED,
 }
 
 internal data class Decision(val target: Engine?, val stopCurrent: Boolean, val reason: Reason)

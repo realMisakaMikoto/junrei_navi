@@ -51,7 +51,7 @@ internal class StreetProjection {
     /** No reverse conversion of a Baidu point. Only refinements inside the worker's reserve. */
     fun accepts(shot: CameraSnapshot, zoom: Float, anchor: ScreenPoint): Boolean {
         val camera = shot.camera
-        if (!camera.flat || camera.position.bearing != 0f || zoom !in 4f..21f ||
+        if (!shot.streetPoseSupported || zoom !in 4f..21f ||
             !shot.metresPerPixel.isFinite() || shot.metresPerPixel <= 0) return false
         if (anchor.x !in 0f..camera.layout.width.toFloat() || anchor.y !in 0f..camera.layout.height.toFloat()) return false
         if (anchor.distance(camera.project(shot.anchor)) > 96f * camera.layout.density) return false

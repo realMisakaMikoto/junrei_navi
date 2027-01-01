@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -134,7 +135,7 @@ internal fun BoxScope.NavigationOverlay(
         // The buttons are measured first, and the pill takes the width they leave. With less height than
         // it needs it covers what lies above it, as they do.
         Box(Modifier.weight(1f).wrapContentHeight(Alignment.Bottom, unbounded = true)) {
-            RecenterPill(isAfloat && map.isAway && state.currentLocation != null, map::showUser)
+            RecenterPill(isAfloat && map.isAway && state.currentLocation != null, map)
         }
         GuidanceControls(
             isAfloat,
@@ -183,15 +184,16 @@ private fun FloatingBanner(
 }
 
 @Composable
-private fun RecenterPill(isShown: Boolean, onClick: () -> Unit) {
+private fun RecenterPill(isShown: Boolean, map: GuidanceMapState) {
     AnimatedVisibility(isShown, enter = Motion.popIn, exit = Motion.popOut) {
         MapPill(
             GuidanceCopy.RECENTER,
             Icons.Rounded.MyLocation,
-            onClick,
+            map::showUser,
             Modifier
                 .padding(start = PILL_START, top = FLOAT_INSET, end = FLOAT_INSET, bottom = FLOAT_INSET)
-                .testTag(TestTags.NAVIGATION_RECENTER),
+                .testTag(TestTags.NAVIGATION_RECENTER)
+                .onGloballyPositioned(map.creditAreas.reserve(TestTags.NAVIGATION_RECENTER)),
         )
     }
 }
@@ -207,7 +209,8 @@ private fun GuidanceControls(
     AnimatedVisibility(isShown, enter = Motion.popIn, exit = Motion.popOut) {
         val density = LocalDensity.current
         val widest = mapToolSize(if (hasVoice) "关语音" else "全程")
-        CornerButtons(Modifier.padding(FLOAT_INSET).onSizeChanged { size ->
+        val buttons = Modifier.padding(FLOAT_INSET).onGloballyPositioned(map.creditAreas.reserve("guidance_tools"))
+        CornerButtons(buttons.onSizeChanged { size ->
             with(density) {
                 // A wrapped column only encroaches on the bottom row of the route.
                 val wrapped = size.width > widest.width.roundToPx()

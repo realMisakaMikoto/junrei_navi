@@ -64,6 +64,67 @@ class SwitchCoordinatorTest {
     private fun overview() { page.submit(next(10f, area = Coverage.MIXED)); finish() }
     private fun street() { page.submit(next()); advance(200); finish() }
 
+    @Test fun pausingNavigationDropsInputUntilANewAuthorizedFrameResumesTheSameLease() {
+        val request = next().let { it.copy(snapshot = it.snapshot.copy(scene = Scene.WALK_FOLLOW, navigating = true)) }
+        page.submit(request)
+        advance(200)
+        finish()
+        val old = requireNotNull(page.active)
+        val count = host.commands.size
+        page.background(old.view)
+        page.rendered(old, ok)
+        advance(10_000)
+        assertFalse(page.selectable)
+        assertFalse(page.accepts(old))
+        assertEquals(count, host.commands.size)
+        host.applied = {}
+        page.submit(request)
+        val resumed = requireNotNull(page.active)
+        assertSame(old.view, resumed.view)
+        assertNotEquals(old.command, resumed.command)
+        page.rendered(old, ok)
+        assertFalse(page.selectable)
+        page.rendered(resumed, ok)
+        assertTrue(page.accepts(resumed))
+        assertEquals(1, host.mounts.size)
+        assertEquals(count + 1, host.commands.size)
+        page.background(resumed.view)
+        page.close()
+        page.close()
+        assertEquals(setOf(old.view), host.releases)
+        assertTrue(host.live.isEmpty())
+    }
+
+    @Test fun aPausedMapCannotReceiveACommandAfterRevocationOrAnOverseasJump() {
+        val request = next().let { it.copy(snapshot = it.snapshot.copy(scene = Scene.WALK_FOLLOW, navigating = true)) }
+        page.submit(request)
+        advance(200)
+        finish()
+        val old = requireNotNull(page.active)
+        page.background(old.view)
+        val count = host.commands.size
+        val foreign = next(area = Coverage.EXCLUDED, centre = GeoPoint(35.68, 139.69))
+        page.submit(foreign.copy(coverage = foreign.coverage.copy(permittedPrevious = old.version)))
+        assertTrue(old.view in host.releases)
+        assertFalse(page.holdingPrevious)
+        assertTrue(host.commands.drop(count).none { it.first == Engine.MAINLAND })
+        finish()
+        val global = requireNotNull(page.active)
+        page.background(global.view)
+        assertTrue(global.view in host.releases)
+        val second = next().let { it.copy(snapshot = it.snapshot.copy(scene = Scene.WALK_FOLLOW, navigating = true)) }
+        page.submit(second)
+        advance(200)
+        finish()
+        val street = requireNotNull(page.active)
+        page.background(street.view)
+        page.submit(second.copy(access = grants.copy(consent = false)))
+        assertTrue(street.view in host.releases)
+        assertEquals(2, host.commands.count { it.first == Engine.MAINLAND })
+        page.rendered(street, ok)
+        assertFalse(page.accepts(street))
+    }
+
     @Test fun aJumpAcrossExcludedWaterNeverMovesTheOldMapAndReopensAtTheEligibleEndpoint() {
         street()
         val old = requireNotNull(page.active)
@@ -168,7 +229,7 @@ class SwitchCoordinatorTest {
         assertEquals(Engine.GLOBAL, host.input?.engine)
     }
 
-    @Test fun onlyTheInitialGlobalTextureGetsColdStartTimeAndStillNeedsProof() {
+    @Test fun firstGlobalTextureAfterPermissionOrBackgroundNeedsColdStartTimeAndProof() {
         val opening = SwitchCoordinator(host, firstGlobalMs = SwitchCoordinator.COLD_GLOBAL_MS) { time }
         host.applied = { opening.rendered(it, ok) }
         opening.submit(next(9f, area = Coverage.MIXED))
@@ -191,7 +252,13 @@ class SwitchCoordinatorTest {
         assertSame(first.view, opening.active?.view)
         opening.background()
         opening.submit(next(9f, area = Coverage.MIXED))
-        assertEquals(3_000L, opening.remainingMs)
+        assertEquals(10_000L, opening.remainingMs)
+        time += 3_500L
+        opening.tick()
+        assertFalse(opening.selectable)
+        opening.rendered(requireNotNull(opening.candidate), ok)
+        opening.tick()
+        assertTrue(opening.selectable)
         opening.close()
     }
 
@@ -363,10 +430,10 @@ class SwitchCoordinatorTest {
         assertSame(global, host.input)
         assertEquals(30_000L, page.retryDelayMs)
         advance(29_999)
-        assertFalse(page.takeTimeoutRetry())
+        assertFalse(page.takeStreetRetry())
         time++
-        assertTrue(page.takeTimeoutRetry())
-        assertFalse(page.takeTimeoutRetry())
+        assertTrue(page.takeStreetRetry())
+        assertFalse(page.takeStreetRetry())
         page.submit(next(), page.interrupt())
         advance(200)
         advance(3000)
@@ -375,7 +442,29 @@ class SwitchCoordinatorTest {
         page.submit(next(access = grants.copy(consent = false)))
         assertNull(page.retryDelayMs)
         page.close()
-        assertFalse(page.takeTimeoutRetry())
+        assertFalse(page.takeStreetRetry())
+    }
+
+    @Test fun invalidTilesGetOneFreshCheckButAnAuthOrAlignmentFailureDoesNotRetryItself() {
+        overview()
+        val original = page.active?.view
+        for (cause in listOf(Reason.FAILED, Reason.ALIGNMENT, Reason.TILES)) {
+            page.submit(next())
+            page.retry()
+            advance(200)
+            page.fail(requireNotNull(page.candidate), cause)
+            assertSame(original, page.active?.view)
+            if (cause != Reason.TILES) assertNull(page.retryDelayMs)
+        }
+        assertEquals(30_000L, page.retryDelayMs)
+        time += 30_000
+        assertTrue(page.takeStreetRetry())
+        page.submit(next(), page.interrupt())
+        advance(200)
+        page.fail(requireNotNull(page.candidate), Reason.TILES)
+        assertNull(page.retryDelayMs)
+        assertTrue(page.selectable)
+        assertSame(original, page.active?.view)
     }
 
     @Test fun anInterruptedPinchCanKeepOnlyTheLastCheckedStreetCameraWhileGlobalLoads() {
@@ -547,6 +636,348 @@ class SwitchCoordinatorTest {
         other.close()
         assertEquals(101, host.mounts.size)
         assertEquals(host.mounts.size, host.releases.size)
+    }
+
+    private fun startDiscoveryHandoff(): Frame {
+        val request = next()
+        page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.DISCOVERY)))
+        advance(200)
+        return requireNotNull(page.candidate)
+    }
+
+    @Test fun coldGuidanceMapCanWaitForARealRenderAndKeepsTheLatestHeading() {
+        val shot = next()
+        val camera = shot.snapshot.camera
+        val turned = camera.copy(position = camera.position.copy(bearing = 90f))
+        page.submit(shot.copy(snapshot = turned.snapshot(scene = Scene.WALK_FOLLOW, navigating = true)))
+        advance(200)
+        val cold = requireNotNull(page.candidate)
+        advance(1_000)
+        page.streetLaidOut(cold)
+        advance(2_000)
+        assertNull(host.input)
+        page.awaitingRender(cold)
+        advance(3_000)
+        assertEquals(4_000L, page.remainingMs)
+        assertFalse(page.selectable)
+        finish()
+        assertEquals(90f, host.commands.last().second.camera.position.bearing)
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+    }
+
+    @Test fun previewAndSampleTimeoutsStayAtThreeSecondsWithoutProgress() {
+        overview()
+        val request = next()
+        page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.WALK_PREVIEW)))
+        advance(200)
+        val route = requireNotNull(page.candidate)
+        advance(3_000)
+        page.awaitingRender(route)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+        page.retry()
+        page.submit(next())
+        advance(200)
+        val sample = requireNotNull(page.candidate)
+        page.streetLaidOut(route)
+        page.awaitingRender(route)
+        assertEquals(3_000L, page.remainingMs)
+        advance(3_000)
+        assertTrue(sample.view in host.releases)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+    }
+
+    @Test fun coldPreviewKeepsTheOldMapUntilTheStreetTilesHaveActuallyRendered() {
+        overview()
+        val old = requireNotNull(host.input)
+        val request = next()
+        page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.WALK_PREVIEW)))
+        advance(200)
+        val route = requireNotNull(page.candidate)
+        advance(1_860)
+        page.awaitingRender(route)
+        advance(1_141)
+        page.rendered(route, ok.copy(renderedAfterCommand = false))
+        page.tick()
+        assertSame(old, host.input)
+        assertTrue(page.selectable)
+        assertSame(route, page.candidate)
+        advance(800)
+        finish()
+        assertSame(route.view, host.input)
+        assertEquals(3_801L, page.lastElapsedMs)
+    }
+
+    @Test fun aLoadedSampleCannotExtendTheDeadlineForeverOrCommitAfterIt() {
+        overview()
+        val old = requireNotNull(host.input)
+        page.submit(next())
+        advance(200)
+        val sample = requireNotNull(page.candidate)
+        page.streetLaidOut(sample)
+        advance(4_000)
+        page.awaitingRender(sample)
+        advance(5_999)
+        page.awaitingRender(sample)
+        assertEquals(1L, page.remainingMs)
+        advance(1)
+        page.rendered(sample, ok)
+        page.tick()
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertSame(old, host.input)
+        assertEquals(setOf(old), host.live)
+    }
+
+    @Test fun slowStreetTextureCanFinishAfterARealLayoutAndLateFirstTile() {
+        overview()
+        val old = requireNotNull(page.active).view
+        val incoming = startDiscoveryHandoff()
+        advance(125)
+        page.streetLaidOut(incoming)
+        advance(3_233)
+        assertSame(old, host.input)
+        assertEquals(2_642L, page.remainingMs)
+        page.awaitingRender(incoming)
+        advance(5_541)
+        page.streetLaidOut(incoming)
+        assertEquals(1_101L, page.remainingMs)
+        assertTrue(page.selectable)
+        assertSame(old, host.input)
+        finish()
+        assertSame(incoming.view, host.input)
+        assertEquals(8_899L, page.lastElapsedMs)
+    }
+
+    @Test fun layoutAloneExpiresAndANewTouchOrLateDrawCannotReviveIt() {
+        overview()
+        val old = requireNotNull(page.active).view
+        val incoming = startDiscoveryHandoff()
+        page.streetLaidOut(incoming)
+        advance(4_000)
+        page.interrupt()
+        page.rendered(incoming, ok)
+        assertEquals(setOf(old), host.live)
+        val fresh = startDiscoveryHandoff()
+        page.streetLaidOut(incoming)
+        assertEquals(3_000L, page.remainingMs)
+        page.streetLaidOut(fresh)
+        advance(5_999)
+        page.streetLaidOut(fresh)
+        time++
+        page.awaitingRender(fresh)
+        page.tick()
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertTrue(page.selectable)
+        assertSame(old, host.input)
+        assertEquals(setOf(old), host.live)
+    }
+
+    @Test fun dataForTheStreetCommandBuysTimeForTheActualFinishButNeverReplacesIt() {
+        overview()
+        val old = requireNotNull(page.active).view
+        val incoming = startDiscoveryHandoff()
+        advance(1_500)
+        page.awaitingRender(incoming)
+        assertEquals(8_500L, page.remainingMs)
+        advance(2_000)
+        page.awaitingRender(incoming)
+        page.rendered(incoming, ok.copy(renderedAfterCommand = false))
+        assertEquals(6_500L, page.remainingMs)
+        assertSame(old, host.input)
+        assertTrue(page.selectable)
+        finish()
+        assertEquals(3_500L, page.lastElapsedMs)
+        assertSame(incoming.view, host.input)
+    }
+
+    @Test fun redrawingAnExistingStreetMapForSearchDoesNotDiscardItOrEnableStaleTaps() {
+        overview()
+        startDiscoveryHandoff()
+        finish()
+        val displayed = requireNotNull(page.active)
+        host.applied = {}
+        val resized = next(layout = 2)
+        page.submit(resized.copy(snapshot = resized.snapshot.copy(scene = Scene.DISCOVERY)))
+        val update = requireNotNull(page.active)
+        page.awaitingRender(displayed)
+        assertEquals(3_000L, page.remainingMs)
+        page.awaitingRender(update)
+        advance(8_000)
+        assertFalse(page.selectable)
+        assertSame(displayed.view, host.input)
+        page.rendered(update, ok)
+        assertTrue(page.accepts(update))
+        val moved = next(layout = 3)
+        page.submit(moved.copy(snapshot = moved.snapshot.copy(scene = Scene.DISCOVERY)))
+        assertEquals(3_000L, page.remainingMs)
+        time += 3_000
+        page.awaitingRender(requireNotNull(page.active))
+        page.tick()
+        assertFalse(displayed.view in host.live)
+        assertEquals(Engine.GLOBAL, page.candidate?.view?.engine)
+    }
+
+    @Test fun aColdGlobalTextureKeepsTheOldStreetFixedUntilTheFullFrame() {
+        street()
+        val previous = requireNotNull(page.active)
+        val overseas = next(area = Coverage.MIXED)
+        val issued = host.commands.size
+        page.submit(overseas.copy(
+            snapshot = overseas.snapshot.copy(scene = Scene.DISCOVERY),
+            coverage = overseas.coverage.copy(permittedPrevious = previous.version),
+        ))
+        advance(200)
+        val global = requireNotNull(page.candidate)
+        assertEquals(Engine.GLOBAL, global.view.engine)
+        advance(8_300)
+        assertEquals(1_700L, page.remainingMs)
+        assertSame(previous.view, host.input)
+        assertTrue(page.holdingPrevious)
+        assertFalse(page.selectable)
+        assertEquals(listOf(Engine.GLOBAL), host.commands.drop(issued).map { it.first })
+        finish()
+        assertSame(global.view, host.input)
+    }
+
+    @Test fun staleLayoutAndLateDataCannotExtendTheDeadline() {
+        overview()
+        val stale = startDiscoveryHandoff()
+        val fresh = startDiscoveryHandoff()
+        page.awaitingRender(stale)
+        assertEquals(3_000L, page.remainingMs)
+        time += 3_000
+        page.awaitingRender(fresh)
+        page.tick()
+        assertNull(page.candidate)
+        assertTrue(page.selectable)
+        assertEquals(Reason.TIMEOUT, page.reason)
+        page.retry()
+        val request = next(access = grants.copy(concurrentViewsAllowed = false))
+        page.submit(request.copy(snapshot = request.snapshot.copy(scene = Scene.DISCOVERY)))
+        advance(200)
+        val sequential = requireNotNull(page.candidate)
+        assertNull(page.active)
+        page.streetLaidOut(sequential)
+        page.awaitingRender(sequential)
+        assertEquals(3_000L, page.remainingMs)
+    }
+
+    @Test fun coldShanghaiCanStartDirectlyOnStreetEvenAfterAnInterruptedGlobalMount() {
+        page.submit(next(area = Coverage.UNKNOWN))
+        val stale = requireNotNull(page.candidate)
+        page.interrupt()
+        val incoming = startDiscoveryHandoff()
+        page.rendered(stale, ok)
+        advance(1_100)
+        page.streetLaidOut(incoming)
+        advance(2_900)
+        assertNull(page.active)
+        assertFalse(page.selectable)
+        assertEquals(2_000L, page.remainingMs)
+        page.awaitingRender(incoming)
+        advance(4_900)
+        assertNull(host.input)
+        finish()
+        assertEquals(8_900L, page.lastElapsedMs)
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+        assertNull(page.retryDelayMs)
+        page.background()
+        val restored = startDiscoveryHandoff()
+        page.streetLaidOut(restored)
+        advance(4_000)
+        finish()
+        assertEquals(Engine.MAINLAND, host.input?.engine)
+    }
+
+    @Test fun coldStartWithNoProgressFallsBackAndRevocationNeverWaitsForTheTimeout() {
+        val cold = startDiscoveryHandoff()
+        advance(3_000)
+        page.rendered(cold, ok)
+        assertTrue(cold.view in host.releases)
+        assertEquals(Engine.GLOBAL, page.candidate?.view?.engine)
+        page.background()
+        page.retry()
+        val opening = startDiscoveryHandoff()
+        page.streetLaidOut(opening)
+        advance(3_200)
+        page.awaitingRender(opening)
+        page.submit(next(access = grants.copy(consent = false)))
+        page.rendered(opening, ok)
+        assertTrue(opening.view in host.releases)
+        assertEquals(Engine.GLOBAL, page.candidate?.view?.engine)
+        assertNull(host.input)
+    }
+
+    @Test fun renderGraceIsBoundedEvenWithRepeatedDrawsAndRevocationIsImmediate() {
+        overview()
+        val incoming = startDiscoveryHandoff()
+        repeat(10) {
+            page.awaitingRender(incoming)
+            advance(1_000)
+        }
+        assertEquals(Reason.TIMEOUT, page.reason)
+        assertNull(page.candidate)
+        assertTrue(page.selectable)
+        page.interrupt()
+        page.retry()
+        val replacement = startDiscoveryHandoff()
+        page.awaitingRender(replacement)
+        advance(8_500)
+        page.submit(next(access = grants.copy(consent = false)))
+        page.rendered(replacement, ok)
+        advance(50)
+        assertEquals(Engine.GLOBAL, host.input?.engine)
+        assertEquals(1, host.live.size)
+    }
+
+    @Test fun visibleGlobalPoseCanPrepareStreetWhileLocationLayersKeepRendering() {
+        overview()
+        val stale = requireNotNull(page.active)
+        host.applied = {}
+        val request = next()
+        page.submit(request)
+        val global = requireNotNull(page.active)
+        assertFalse(page.observeGlobal(stale, ok.alignment))
+        assertFalse(page.observeGlobal(global, null))
+        assertFalse(page.observeGlobal(global, ok.alignment!!.copy(anchorDp = 9f)))
+        assertTrue(page.observeGlobal(global, ok.alignment.copy(dx = -2f, dy = 3f)))
+        advance(199)
+        assertNull(page.candidate)
+        advance(1)
+        val street = requireNotNull(page.candidate)
+        assertEquals(Engine.MAINLAND, street.view.engine)
+        assertEquals(request.snapshot.pixel.x + 2f, host.commands.last().second.pixel.x)
+        assertFalse(page.selectable)
+        assertFalse(page.observeGlobal(street, ok.alignment))
+        page.rendered(street, ok.copy(renderedAfterCommand = false))
+        advance(500)
+        assertSame(global.view, host.input)
+        assertFalse(page.selectable)
+        finish()
+        assertSame(street.view, host.input)
+        assertFalse(page.observeGlobal(global, ok.alignment))
+        assertEquals(1, host.live.size)
+    }
+
+    @Test fun globalPoseCannotPromoteUnreadyViewsOrSurviveAChangeInIntent() {
+        page.submit(next(area = Coverage.EXCLUDED))
+        assertFalse(page.observeGlobal(requireNotNull(page.candidate), ok.alignment))
+        finish()
+        host.applied = {}
+        page.submit(next())
+        assertTrue(page.observeGlobal(requireNotNull(page.active), ok.alignment))
+        page.submit(next(access = grants.copy(consent = false)), page.interrupt())
+        val current = requireNotNull(page.active)
+        assertFalse(page.observeGlobal(current, ok.alignment))
+        advance(500)
+        assertFalse(page.selectable)
+        assertNull(page.candidate)
+        page.submit(next(access = grants.copy(concurrentViewsAllowed = false)))
+        assertFalse(page.observeGlobal(requireNotNull(page.active), ok.alignment))
+        advance(500)
+        assertNull(page.candidate)
+        assertEquals(1, host.mounts.size)
     }
 
     @Test fun waitForTheLatestActiveFrameAndUseItsMeasuredPixelInsteadOfTheModelPixel() {

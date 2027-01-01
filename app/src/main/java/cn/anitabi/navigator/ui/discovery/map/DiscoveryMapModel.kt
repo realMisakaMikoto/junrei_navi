@@ -54,6 +54,9 @@ data class DiscoveryCameraPosition(
     val tilt: Float = 0f,
 )
 
+/** An old native camera may retain a fraction of a degree that has no visible reset control. */
+internal fun showsMapRotation(bearing: Float) = bearing.mod(360f).let { it > 1f && it < 359f }
+
 sealed interface DiscoveryCameraCommand {
     val sequence: Long
     data class Focus(override val sequence: Long, val pointId: String, val minimallyPan: Boolean = false) : DiscoveryCameraCommand

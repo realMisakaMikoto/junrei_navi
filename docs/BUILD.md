@@ -48,7 +48,7 @@ v0.2.5 Release 还要求把经过许可、地图审核和双人复核的地区�
 
 生成的 APK 位于 `app\build\outputs\apk\debug\app-debug.apk`。
 
-### v0.6.16 正式应用的大陆底图
+### v0.6.17 正式应用的大陆底图
 
 `app/src/basemapCore` 提供相机与策略，`src/streetMap` 提供地图宿主，`src/streetOnline` 提供权限、区域和请求检查，`src/streetPages` 接入实际页面。默认源码构建使用 `src/standardMap`，不含百度 Map 与 Util。独立试验样例和自建路线只进测试构建，正式应用的包名、签名、Android AK、区域数据和核准范围须逐项核实。
 
@@ -71,7 +71,37 @@ $street = @('-PANITABI_STREET_MAPS=true','-PANITABI_STREET_REVIEW=mainland-v1','
 
 用户可在「设置 → 隐私 → 在中国大陆范围内自动使用百度地图」撤回底图同意。构建级关闭时移除三个 `ANITABI_STREET_*` 参数并以原签名、更高版本码构建，恢复单一全球地图，不改行程数据。百度路段在非百度图上仍隐藏线条。
 
-需按页面缩小开放范围时，可附加 `-PANITABI_STREET_SCENES=WALK_PREVIEW,WALK_FOLLOW,DISCOVERY`。场景还支持 `CYCLE`、`DRIVE`、`TRANSIT`。省略这一参数时包含全部六项。空白取点和倾斜相机始终不进入百度，百度来源路段使用正北平视跟随。
+需按页面缩小开放范围时，可附加 `-PANITABI_STREET_SCENES=WALK_PREVIEW,WALK_FOLLOW,DISCOVERY`。场景还支持 `CYCLE`、`DRIVE`、`TRANSIT`。省略这一参数时包含全部六项。空白取点和倾斜相机始终不进入百度。百度路段平视跟随，可切换「朝前」与「朝北」。
+
+### 正式页面的独立实测版
+
+`fieldTest` 只在显式开启时注册。它使用正式版的首页、数据、Mapbox 公开令牌、百度基础地图、真实定位和手帳导航，启用相同的 R8 压缩，仅打包 ARM64。设备专用 AK 必须绑定 `cn.anitabi.navigator.baidutest` 及本机调试证书，且已核实测试区域、发行对象、全球图来源、双视图交接与境外费用限制。准备好上文的公开令牌和批准的区域资产，在被忽略的 `local.properties` 里单独配置 `ANITABI_BAIDU_DEVICE_TEST_KEY`。不可传入正式签名参数或为此把密钥写入 CI。
+
+```powershell
+$deviceMaps = @('-PANITABI_FIELD_TEST=true','-PANITABI_STREET_MAPS=true','-PANITABI_STREET_REVIEW=mainland-v1','-PANITABI_STREET_BILLING=overseas-blocked')
+.\gradlew.bat @deviceMaps :app:assembleFieldTest -x :app:uploadCrashlyticsMappingFileFieldTest
+$apk = 'app/build/outputs/apk/fieldTest/app-fieldTest.apk'
+python -B .github/scripts/audit-baidu-sdk.py --apk "$apk" --variant fieldTest --require-16k --apkanalyzer "$analyzer"
+```
+
+安装前使用 Android Build-Tools 的 `apksigner verify --print-certs` 核对调试证书。本轮核对桌面名称「巡礼手帳 · 实测版 r8」和版本 `0.6.17-r8`，防止把早先的同版本码安装包当成本次实测版。与正式版并存，沿用独立测试包的安装位置，直接覆盖同签名的旧样例，测试包中的数据和同意状态可能保留。所有定位由使用者在设备上自行授权。该包不启用 Firebase 统计和崩溃上报，不查找正式包的旧 Firebase 会话，不自动安装正式更新。独立包的授权和行程不迁移到正式版。
+
+先验证拒绝定位也可搜索上海和成都，选中上海街区后完全退出再打开，确认直接显示百度。再搜日本并定位返回，检查实际署名与触摸。使用下节脚本测试这个包时额外指定 `--field-test`，仅用于预置自建位置的专用模拟器。最终发布仍要另测正式签名包。本机测试 APK 不得附在 PR 或公开发行页。
+
+### 签名包定位回归
+
+每次发版都核对发布 APK，先按[发布清单](RELEASE_CHECKLIST.md)用真实首页操作。下面的检查只用于本地核准的联网测试，不能放进普通 CI。它会触发地图请求，不能用在个人手机上。
+
+1. 准备一台全新的 API 37 模拟器，名称形如 `junrei-weak-position-gui-37`。另测一次从上一正式版直接升级。核对安装包的签名和 SHA-256。使用默认系统动画，网络保持正常。只在该模拟器上配置 Android 的 `gps` 和 `network` 测试提供者，预置自建上海街区点（北纬 31.235、东经 121.483，精度 900 米）。
+2. 在应用内自行确认底图用途和系统定位，关闭百度网络定位、算路和遥测。打开上海市区，点「定位」后等百度署名出现，选择附近镜头并加入行程，收起卡片。保留「定位」按钮，勿打开导航。
+3. 把示例序列号改为该模拟器，传入本次审计通过的 APK。工具核对虚拟设备身份和已装 APK 内容，使用屏幕上的按钮拖图并定位三次，交替注入 650 至 2600 米的自建精度数据。工具不会安装应用、创建提供者、修改权限或代点弹窗。输出只含摘要。结束后移除自建模拟器。
+
+```powershell
+python -B scripts/verify-street-locate.py --serial emulator-5664 --avd junrei-weak-position-gui-37 --apk "$apk" --reviewed-map
+python -B -m unittest discover -s scripts/tests -p test_street_locate.py
+```
+
+脚本检查署名、原生视图身份和输入权。另在独立联网包运行 `LivePagesInstrumentedTest#homeLocateUsesRealStreetTilesAndKeepsThemAcrossWeakFixesAndJapanReturn`，检查相机确实到了目标、切图没有空帧、拖图后能回到同一个点。默认拖图后再定位 3 次。给这个用例单独传入 `-e locateRepeats 12` 可做 12 轮同城定位，每 4 轮记录一次原生堆与 PSS，并检查地图视图没有重建。模拟精度无法验证实际地铁定位效果。
 
 ### 独立的联网底图
 

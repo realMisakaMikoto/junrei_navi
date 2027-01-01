@@ -9,6 +9,8 @@ import cn.anitabi.navigator.core.navigation.RouteLine
 import cn.anitabi.navigator.data.discovery.*
 import cn.anitabi.navigator.navigation.CurrentLocationProvider
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
+import cn.anitabi.navigator.ui.discovery.DiscoveryLocationFix
+import cn.anitabi.navigator.ui.discovery.DiscoveryLocationSource
 import coil3.ImageLoader
 import coil3.asImage
 import coil3.decode.DataSource
@@ -16,7 +18,7 @@ import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
 
 /** TEST_ONLY. These geometries, images and distances are authored examples. No downloaded results. */
-internal object StudyData : DiscoverySource, DiscoveryCache, CurrentLocationProvider {
+internal object StudyData : DiscoverySource, DiscoveryCache, CurrentLocationProvider, DiscoveryLocationSource {
     private const val VERSION = "offline-pages-v1"
     private const val WALK = 91001L
     private const val ABROAD = 91002L
@@ -48,6 +50,12 @@ internal object StudyData : DiscoverySource, DiscoveryCache, CurrentLocationProv
     override suspend fun page(page: Int, cacheToken: String): Nothing = error("No remote pages in the lab")
     override suspend fun subject(subjectId: Long): Nothing = error("All details are local")
     override suspend fun currentLocation() = SampleScene.stop.coordinate
+    // The actual Locate button runs the same cached/fresh path as a phone. This build has
+    // no permission to read a position. The synthetic refinement is inside its accuracy disc.
+    override suspend fun recentFix() = DiscoveryLocationFix(currentLocation(), 900.0, ageMillis = 8_000L)
+    override suspend fun freshFix() = DiscoveryLocationFix(
+        currentLocation().let { it.copy(longitude = it.longitude + .0003) }, 2600.0,
+    )
 
     fun plan(mode: TravelMode = TravelMode.WALK): TourPlan {
         val legs = points.zipWithNext().mapIndexed { index, (from, to) ->
