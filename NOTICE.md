@@ -4,10 +4,11 @@
 
 ## 地图
 
-- 从 v0.6.14 起，正式版、独立联网和离线测试包使用百度 `BaiduMapSDK_Map:9.0.4` 与 `BaiduMapSDK_Util:9.0.4`。检索依赖为 9.0.4，定位依赖为 9.7.0。两个测试包均无定位权限。所有构建均不集成百度导航 SDK。参阅[百度 Android 地图集成说明](https://lbsyun.baidu.com/docs/android/androidsdk/guide/create-project/androidstudio)。实验不改变正式包的链接例外或分发许可。
-- 正式版与联网实验的中国大陆街道由[百度地图开放平台](https://lbsyun.baidu.com/)提供，图上保留其标志及审图信息。独立联网实验的全球图使用 [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) © [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者。百度路线只在百度地图上画线，默认使用[百度地图 SDK 的折线覆盖物](https://lbsyun.baidu.com/docs/android/androidsdk/guide/render-map/ployline)。个人测试 APK 和私有区域资产不得随源码公开。
-- v0.6.16 起，长江口与杭州湾内水的视口判断参考[国务院 1996 年 5 月 15 日公布的大陆基点 8 至 17](https://www.mfa.gov.cn/wjb_673085/zzjg_673183/bjhysws_674671/bhsmgb/200904/t20090409_9866755.shtml)。仅用于选择地图服务，处理方法与适用限制见[地图验证记录](docs/BASEMAP_LIVE.md)。
-- 大陆街道视口判断和相关测试使用 [LocationTech JTS Core 1.20.0](https://github.com/locationtech/jts/tree/1.20.0) 进行几何计算。JTS 提供 EPL-2.0 和 EDL-1.0 两种许可，详见[项目许可](https://github.com/locationtech/jts/blob/master/LICENSES.md)。APK 内的 `assets/notices/jts` 附带上游说明、EDL 及相关 OSGeo 许可。
+- v0.6.14 至 v0.6.17 的正式版使用过百度底图。从 v0.6.18 起，正式版和普通调试版只用 MapLibre 渲染全球图和离线地图。百度路线检索和网络定位组件见下文。百度提供的路段保留站点和导航说明，不在全球图或离线图上画线。
+- 仅独立实验包额外链接百度 `BaiduMapSDK_Map:9.0.4` 与 `BaiduMapSDK_Util:9.0.4`。两个实验包均无定位权限，使用独立包名，不能作为正式版分发。所有构建均不集成百度导航 SDK。参阅[百度 Android 地图集成说明](https://lbsyun.baidu.com/docs/android/androidsdk/guide/create-project/androidstudio)。
+- 独立联网实验的中国大陆街道由[百度地图开放平台](https://lbsyun.baidu.com/)提供，图上保留其标志及审图信息。独立联网实验的全球图使用 [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) © [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者。百度路线只在百度地图上画线，默认使用[百度地图 SDK 的折线覆盖物](https://lbsyun.baidu.com/docs/android/androidsdk/guide/render-map/ployline)。个人测试 APK 和私有区域资产不得随源码公开。
+- 独立实验和旧版中长江口与杭州湾内水的视口判断参考[国务院 1996 年 5 月 15 日公布的大陆基点 8 至 17](https://www.mfa.gov.cn/wjb_673085/zzjg_673183/bjhysws_674671/bhsmgb/200904/t20090409_9866755.shtml)。仅用于选择地图服务，处理方法与适用限制见[地图验证记录](docs/BASEMAP_LIVE.md)。
+- 独立实验的大陆街道视口判断和相关测试使用 [LocationTech JTS Core 1.20.0](https://github.com/locationtech/jts/tree/1.20.0) 进行几何计算。JTS 提供 EPL-2.0 和 EDL-1.0 两种许可，详见[项目许可](https://github.com/locationtech/jts/blob/master/LICENSES.md)。APK 内的 `assets/notices/jts` 附带上游说明、EDL 及相关 OSGeo 许可。
 
 - 全球图默认使用 [Mapbox](https://www.mapbox.com/) 矢量瓦片 `mapbox-streets-v8` 和相应字体与图标。© Mapbox。Mapbox 标志属于原权利人，原图取自[官方品牌资源](https://www.mapbox.com/brand-guidelines)，仅用于相应地图的[来源标识](https://docs.mapbox.com/help/dive-deeper/attribution/)。
 - v0.6.0 的街道和离线地图使用 [OpenFreeMap](https://openfreemap.org/) 提供的矢量瓦片与字体。数据署名为 [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) © [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者。

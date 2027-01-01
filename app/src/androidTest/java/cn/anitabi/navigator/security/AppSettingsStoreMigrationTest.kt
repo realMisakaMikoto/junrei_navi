@@ -108,6 +108,30 @@ class AppSettingsStoreMigrationTest {
     }
 
     @Test
+    fun retiredStreetConsentNeverEnablesOrResetsRouteAndLocationChoices() {
+        for (street in listOf(true, false)) {
+            for (choice in listOf(true, false, null)) {
+                current.edit().clear()
+                    .putBoolean("baidu_street_basemap_consent", street)
+                    .putBoolean(AppSettingsStore.PREFERENCE_ONBOARDING_COMPLETE, true)
+                    .apply {
+                        if (choice != null) {
+                            putBoolean(AppSettingsStore.PREFERENCE_BAIDU_ROUTE_CONSENT, choice)
+                            putBoolean(AppSettingsStore.PREFERENCE_BAIDU_LOCATION_CONSENT, !choice)
+                        }
+                    }.commit()
+                repeat(2) {
+                    val restored = AppSettingsStore(context)
+                    assertFalse(current.contains("baidu_street_basemap_consent"))
+                    assertEquals(choice, restored.baiduRouteConsent())
+                    assertEquals(choice?.not(), restored.baiduLocationConsent())
+                    assertTrue(restored.hasCompletedOnboarding())
+                }
+            }
+        }
+    }
+
+    @Test
     fun backgroundTipShowsUntilMarkedAndLeavesOtherSettingsAlone() {
         val store = AppSettingsStore(context)
         store.markOnboardingComplete()

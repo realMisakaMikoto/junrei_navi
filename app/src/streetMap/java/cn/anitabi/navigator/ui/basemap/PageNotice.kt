@@ -33,8 +33,9 @@ internal fun BoxScope.PageNotice(
         if (status.engine != null) {
             MapCredits(
                 mapbox = status.engine == Engine.GLOBAL && hasToken && !host.usingOfflineMaps,
-                baidu = status.engine == Engine.MAINLAND,
-                approval = status.approval,
+                customCredit = if (status.engine == Engine.MAINLAND) {
+                    listOfNotNull("百度地图", status.approval?.takeIf(String::isNotBlank)).joinToString(" · ")
+                } else null,
                 onOpen = host::openSources,
                 // Move credits around the actual trip and scope buttons. These are
                 // decoration insets, so a changing count never pans or restarts the map.

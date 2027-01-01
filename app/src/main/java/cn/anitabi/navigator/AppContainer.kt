@@ -222,10 +222,11 @@ class AppContainer internal constructor(
     internal val baiduSdk: BaiduSdkSession = BaiduSdkSession(AndroidBaiduInitializer(appContext), ::baiduPermitted)
     private fun baiduPermitted(use: BaiduUse): Boolean = BuildConfig.BAIDU_API_KEY_CONFIGURED && when (use) {
         BaiduUse.ROUTE -> baiduRouteConsent.agreed.value == true
-        BaiduUse.STREET -> (BuildConfig.APP_STREETS || BuildConfig.BUILD_TYPE == "basemapLive") &&
+        BaiduUse.STREET -> BuildConfig.BUILD_TYPE == "basemapLive" &&
             baiduStreetConsent.agreed.value == true
     }
     internal val baiduStreetConsent by lazy {
+        check(BuildConfig.APPLICATION_ID == "cn.anitabi.navigator.baidutest")
         BaiduPurposeConsent(
             appSettingsStore.baiduStreetConsent(), appSettingsStore::setBaiduStreetConsent,
             { baiduSdk.withdraw(BaiduUse.STREET) }, dispatcher = kotlinx.coroutines.Dispatchers.Main.immediate,

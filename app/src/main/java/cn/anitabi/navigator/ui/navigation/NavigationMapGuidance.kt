@@ -5,7 +5,6 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.design.MapToolMinimum
 
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.requiresBaiduTiles
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.navigation.NavigationRuntimeState
@@ -43,9 +42,7 @@ internal fun mapGuidance(
     val isUnderWay = state.isRunning && !isAtStop && progressState != NavigationState.NEXT_STOP
     return MapGuidance(
         location = state.currentLocation,
-        framing = framing(plan, isHeadingUp, isOnFoot(plan, state, now)).let {
-            if (plan.needsFlatStreetCamera(legIndex)) it.copy(tilt = 0.0) else it
-        },
+        framing = framing(plan, isHeadingUp, isOnFoot(plan, state, now)),
         legIndex = legIndex,
         position = state.routePosition.takeIf { isUnderWay },
         isApproximate = state.isLocationApproximate,
@@ -73,12 +70,6 @@ private fun framing(plan: TourPlan, isHeadingUp: Boolean, isOnFoot: Boolean): Fo
     plan.mode == TravelMode.TRANSIT && isOnFoot -> followFraming(TravelMode.WALK, isHeadingUp)
     else -> followFraming(plan.mode, isHeadingUp)
 }
-
-/** A Baidu leg can turn with the user, but its camera must stay level even on wheels. */
-internal fun TourPlan.needsFlatStreetCamera(
-    leg: Int,
-    installed: Boolean = cn.anitabi.navigator.BuildConfig.APP_STREETS,
-) = installed && legs.getOrNull(leg)?.requiresBaiduTiles == true
 
 /** Whether the map can go round with the user, and the button for it is there. */
 internal fun canTurnMap(plan: TourPlan, state: NavigationRuntimeState, kind: NavigationKind, now: Instant): Boolean =

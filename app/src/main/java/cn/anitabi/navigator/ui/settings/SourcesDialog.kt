@@ -53,9 +53,7 @@ internal val PlaceSources = listOf(
 
 /** Lists whose data is shown: [sources] are names with the page each one leads to. */
 @Composable
-internal fun SourcesDialog(
-    title: String, sources: List<Pair<String, String>>, mapStatus: String? = null, onClose: () -> Unit,
-) {
+internal fun SourcesDialog(title: String, sources: List<Pair<String, String>>, onClose: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     InkDialog(
         onDismissRequest = onClose,
@@ -64,7 +62,6 @@ internal fun SourcesDialog(
         text = {
             // The links together are taller than a small screen at a large font size.
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                if (mapStatus != null) Text(mapStatus, style = MaterialTheme.typography.bodyMedium)
                 sources.forEach { (label, url) -> SourceLink(label, open = { uriHandler.tryOpen(url) }) }
             }
         },

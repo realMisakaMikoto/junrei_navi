@@ -124,8 +124,7 @@ def verify(manifest, classes, variant="release"):
                     or not GPS <= permissions or "android.permission.ACCESS_BACKGROUND_LOCATION" in permissions
                     or "com.google.firebase.provider.FirebaseInitProvider" in components("provider")):
                 raise ValueError("invalid field test components or permissions")
-    elif any(name.startswith(LAB_PREFIXES) and name != "Lcn/anitabi/navigator/ui/basemap/AppMapsKt;"
-             for name in classes):
+    elif any(name.startswith(LAB_PREFIXES) for name in classes):
         raise ValueError("street experiment in ordinary build")
 
 
@@ -133,7 +132,7 @@ def verify_libraries(files, lab, live=False, street=False, require_region=False)
     private = [f for f in files if f.startswith("assets/approved_regions/")]
     if lab and private and (not live or private != [REGION]):
         raise ValueError("unexpected region asset")
-    if street and (private or require_region) and private != [REGION]:
+    if (require_region or street and private) and private != [REGION]:
         raise ValueError("unexpected or missing approved region asset")
 
     def abis(lib):
@@ -142,6 +141,8 @@ def verify_libraries(files, lab, live=False, street=False, require_region=False)
     maps = abis(r"libBaiduMapSDK_map_.*\.so")
     if not base or maps != (base if lab or street else set()):
         raise ValueError("unexpected Baidu native map library or ABI set")
+    if not lab and not street and (abis(r"libmaplibre\.so") != base or abis(r"liblocSDK[\w.-]*\.so") != base):
+        raise ValueError("MapLibre, Baidu location and search must cover the same ABIs")
     if abis(r"libapp_BaiduNaviApplib\.so") or abis(r"libBaiduMapSDK_map_for_[^/]*navi_.*\.so"):
         raise ValueError("unexpected native navigation library")
 
@@ -176,14 +177,14 @@ def main():
             live = args.variant == "basemapLive"
             street = args.variant in STREET_BUILDS
             verify_libraries(apk.namelist(), args.variant in ("basemap", "basemapLive"), live, street,
-                             require_region=args.variant in ("streetRelease", "fieldTest"))
+                             require_region=args.variant in ("release", "streetRelease", "fieldTest"))
             incompatible = [name for name in apk.namelist() if re.fullmatch(r"lib/(arm64-v8a|x86_64)/[\w.-]+\.so", name)
                             and not supports_16k(apk.read(name))]
             if incompatible:
                 print("ELF 16 KiB check failed for " + ", ".join(incompatible), file=sys.stderr)
                 if args.require_16k:
                     raise ValueError("not ready for 16 KiB devices")
-            if (live or street) and REGION in apk.namelist() and hashlib.sha256(apk.read(REGION)).hexdigest() != REGION_SHA:
+            if (live or street or args.variant == "release") and REGION in apk.namelist() and hashlib.sha256(apk.read(REGION)).hexdigest() != REGION_SHA:
                 raise ValueError("unreviewed region file")
             classes = set().union(*(reader.dex_classes(apk.read(name)) for name in apk.namelist()
                                     if re.fullmatch(r"classes\d*\.dex", name)))
