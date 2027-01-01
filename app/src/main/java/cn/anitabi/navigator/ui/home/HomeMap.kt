@@ -104,6 +104,7 @@ internal fun HomeMap(
                     imagesEnabled = ui.imagesEnabled,
                     scenePreviews = ui.scenePreviews,
                     controlAreas = controls.onMap(),
+                    creditBottom = insets.liveBottom,
                     onNeedDetails = actions.onRetryDetails,
                     darkTheme = ui.darkTheme,
                     padding = padding,
