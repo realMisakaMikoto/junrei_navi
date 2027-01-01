@@ -128,6 +128,8 @@ internal class BaiduStreetSurface(
     // Moving the camera does not replace the texture underneath the route. Keep
     // its last successful proof until invalid data, a failed alignment or disposal.
     private var lastAligned: Frame? = null
+    // A page lease never crosses the handoff. Only a fully matched physical pose can.
+    private var pausedPose: CameraSnapshot? = null
 
     /** Only for drawing on the committed view. Never authorizes input, a query or a handoff. */
     fun hasVisibleTiles(lease: MapLease): Boolean =
@@ -152,6 +154,7 @@ internal class BaiduStreetSurface(
         if (sample != null || !hasVisibleTiles(lease) || sentCamera != snapshot.camera ||
             map.mapStatus?.let(::mismatch) != 0) return false
         cancelRead()
+        pausedPose = snapshot.takeIf { lastAligned == current }
         paused = true
         epoch++
         current = null
@@ -279,8 +282,13 @@ internal class BaiduStreetSurface(
         cancelRead()
         // A stationary return retains the last calibrated anchor and scale. It still
         // needs a fresh grant, matching SDK draw, projection check and page artwork.
-        val resumeHere = paused && correction == null && lastAligned?.version == snapshot.camera.version &&
-            snapshot == this.snapshot && trial.permits(snapshot, zoom, anchor)
+        val previous = pausedPose
+        pausedPose = null
+        // The restored page has its own camera counter. Check every physical field,
+        // layout version, scene and anchor, then take a fresh grant and draw.
+        val resumeHere = paused && correction == null && previous != null &&
+            snapshot.camera.position == previous.camera.position && snapshot.camera.layout == previous.camera.layout &&
+            snapshot.copy(camera = previous.camera) == previous && trial.permits(snapshot, zoom, anchor)
         if (!resumeHere && correction == null) {
             anchor = snapshot.pixel
             zoom = trial.initialZoom(snapshot)
@@ -320,7 +328,11 @@ internal class BaiduStreetSurface(
             if (paused) {
                 val stationary = resumeHere && appliedPadding == layout.padding && map.mapStatus?.let(::mismatch) == 0
                 paused = false
-                if (stationary) issued = frame
+                if (stationary) {
+                    // Same verified physical camera, now named by this page's version.
+                    sentCamera = snapshot.camera
+                    issued = frame
+                }
                 view.onResume()
                 if (stationary) {
                     stats.resumedInPlace++
@@ -399,10 +411,11 @@ internal class BaiduStreetSurface(
     private fun mismatch(actual: MapStatus): Int {
         val layout = snapshot.camera.layout
         return (if (view.width != layout.width || view.height != layout.height) 1 else 0) or
-            (if (abs(actual.zoom - requested.zoom) >= .02f) 2 else 0) or
-            (if (abs(actual.overlook) >= .1f || !actual.rotate.isFinite() ||
+            (if (!actual.zoom.isFinite() || abs(actual.zoom - requested.zoom) >= .02f) 2 else 0) or
+            (if (!actual.overlook.isFinite() || abs(actual.overlook) >= .1f || !actual.rotate.isFinite() ||
                 abs((actual.rotate - requested.rotate + 540f).mod(360f) - 180f) >= .1f) 4 else 0) or
-            (if (actual.target == null || abs(actual.target.latitude - requested.target.latitude) >= .00001 ||
+            (if (actual.target == null || !actual.target.latitude.isFinite() || !actual.target.longitude.isFinite() ||
+                abs(actual.target.latitude - requested.target.latitude) >= .00001 ||
                 abs(actual.target.longitude - requested.target.longitude) >= .00001) 8 else 0)
     }
 
@@ -415,6 +428,7 @@ internal class BaiduStreetSurface(
         destroyed = true
         events = null
         cancelRead()
+        pausedPose = null
         lastAligned = null
         issued = null
         current = null

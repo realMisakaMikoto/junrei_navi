@@ -256,6 +256,33 @@ class WindowMapInstrumentedTest {
         }
     }
 
+    @Test fun settingsReturnRechecksAnUnchangedPoseOnAFreshLease() {
+        val initial = open()
+        val texture = rule.runOnIdle { requireNotNull(initial.deck.streetView) }
+        val preview = drag()
+        val count = if (InstrumentationRegistry.getArguments().getString("windowCycles") == "30") 30 else 3
+        val before = Debug.getNativeHeapAllocatedSize()
+        var writes = 0
+        repeat(count) {
+            val previous = rule.runOnIdle { host.deck.owner }
+            park()
+            val back = switch(Screen.PREVIEW)
+            rule.runOnIdle {
+                assertSame(texture, back.deck.streetView)
+                assertNotSame(previous, back.deck.owner)
+                assertEquals(preview, back.position)
+                assertEquals(back.currentCamera, back.deck.streetCamera)
+                val frames = back.deck.nativeFrames
+                assertTrue(frames.drawn > 0 && frames.matched > 0)
+                assertEquals(1, frames.resumedInPlace)
+                writes += frames.issued
+            }
+        }
+        val growth = (Debug.getNativeHeapAllocatedSize() - before) / 1024
+        report("settings=$count writes=$writes nativeDeltaKiB=$growth")
+        drag()
+    }
+
     @Test fun oneTextureAcrossSettingsDraftPreviewAndSavedTrip() {
         val initial = open()
         val texture = rule.runOnIdle { requireNotNull(initial.deck.streetView) }
