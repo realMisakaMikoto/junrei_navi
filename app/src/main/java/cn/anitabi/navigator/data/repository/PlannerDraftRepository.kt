@@ -361,6 +361,7 @@ class PlannerDraftRepository(
 internal fun PlannerDraft.samePlanningInputs(other: PlannerDraft): Boolean =
     selectedPoints.samePlanningPoints(other.selectedPoints) && other.copy(generatedTourId = null) == copy(
         selectedPoints = other.selectedPoints,
+        addedBatches = other.addedBatches,
         manualOrderPointIds = if (manualOrderRequested) manualOrderPointIds else other.manualOrderPointIds,
         generatedTourId = null,
     )

@@ -36,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 internal enum class Placement { START, STOP, STATION }
+internal enum class EditorExit { BACK, CLOSE }
 
 internal sealed class Page(val label: String) {
     val key = newId()
@@ -49,10 +50,21 @@ internal sealed class Page(val label: String) {
         var feedback by mutableStateOf<String?>(null)
     }
     class Record(val attachTo: Note? = null) : Page(if (attachTo == null) "对照拍摄" else "关联镜头")
-    class Note(val noteId: String? = null) : Page("记一笔") {
+    sealed class Editor(label: String) : Page(label) {
+        val attachment = PendingPhoto()
+        var changed = false
+        var exit by mutableStateOf<EditorExit?>(null)
+
+        fun intercept(request: EditorExit): Boolean {
+            if (attachment.busy) return true
+            if (!changed && attachment.file == null && !(this is Note && site != null)) return false
+            exit = request
+            return true
+        }
+    }
+    class Note(val noteId: String? = null) : Editor("记一笔") {
         var site by mutableStateOf<Scene?>(null)
         var day by mutableStateOf<String?>(null)
-        val attachment = PendingPhoto()
     }
     class ReadNote(val noteId: String) : Page("手记详情")
     class Album(val work: Long? = null) : Page("巡礼相册") {
@@ -100,9 +112,7 @@ internal sealed class Page(val label: String) {
     class View(site: Scene, val day: String? = null, val route: NavigationFrames? = null) : Page("镜头详情") {
         var site by mutableStateOf(site)
     }
-    class Write(val site: Scene, val day: String?, val visit: Visit? = null, val route: NavigationFrames? = null) : Page("记录这次巡礼") {
-        val attachment = PendingPhoto()
-    }
+    class Write(val site: Scene, val day: String?, val visit: Visit? = null, val route: NavigationFrames? = null) : Editor("记录这次巡礼")
     class Camera(val site: Scene, val day: String?, val route: NavigationFrames? = null) : Page("对照拍摄") {
         val capture = CaptureDraft()
         var selected by mutableStateOf(site)
@@ -146,7 +156,7 @@ internal class BookPages : ViewModel() {
     var offline by mutableStateOf<cn.anitabi.navigator.data.offline.OfflineBundle?>(null)
     var goingForward by mutableStateOf(true)
     var message by mutableStateOf<String?>(null)
-    var saving: Page? = null
+    var saving by mutableStateOf<Page?>(null)
     val exporting = mutableStateListOf<String>()
 
     override fun onCleared() {
@@ -204,6 +214,11 @@ internal class Book(
     }
 
     fun back() {
+        if ((active as? Page.Editor)?.intercept(EditorExit.BACK) == true) return
+        popPage()
+    }
+
+    private fun popPage() {
         pages.feedback = null
         pages.message = null
         val reschedule = active as? Page.ManageStops
@@ -236,6 +251,23 @@ internal class Book(
     }
 
     fun close() {
+        // Closing from the scene picker must also protect the note below it.
+        val editor = pages.stack.filterIsInstance<Page.Editor>().lastOrNull()
+        if (editor?.intercept(EditorExit.CLOSE) == true) {
+            while (active !== editor) popPage()
+            return
+        }
+        closePages()
+    }
+
+    fun discardEdits(page: Page.Editor) {
+        if (active !== page || page.attachment.busy) return
+        val request = page.exit ?: return
+        page.exit = null
+        if (request == EditorExit.CLOSE) closePages() else popPage()
+    }
+
+    private fun closePages() {
         pages.feedback = null
         pages.message = null
         pages.stack.forEach(::discard)
@@ -246,11 +278,11 @@ internal class Book(
     fun switchTo(target: Page?) {
         if (active === target) return
         close()
-        if (target != null) open(target)
+        if (active == null && target != null) open(target)
     }
 
-    fun recordSaved(entry: Visit? = null, message: String = "已存入手帳") {
-        back()
+    fun recordSaved(entry: Visit? = null, message: String = "已存入手帳", closeBook: Boolean = false) {
+        if (closeBook) closePages() else popPage()
         if (entry != null) {
             pages.feedback = BookFeedback(message, if (entry.photo == null) "查看记录" else "查看照片") { open(Page.Review(entry.id)) }
         } else if (active !== pages.library) {

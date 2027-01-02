@@ -144,7 +144,8 @@ internal fun BookOverlay(book: Book, onHome: Boolean = true) {
                 AnimatedContent(targetState = page, transitionSpec = { Motion.layerChange(density, pages.goingForward) }, label = "手帳") { open ->
                     saved.SaveableStateProvider(open.key) {
                         Column(Modifier.fillMaxSize().padding(horizontal = Space.l).padding(top = Space.m)) {
-                            val form = open is Page.Suggest || open is Page.Favorites || open is Page.NewTrip || open is Page.DaySetup
+                            val form = open is Page.Suggest || open is Page.Favorites || open is Page.NewTrip ||
+                                open is Page.DaySetup || open is Page.History || open is Page.Stop
                             val heading = if (form && open === page) Modifier.formTitleFocus() else Modifier
                             if (book.inJournal && open !is Page.Adjust) {
                                 val title = if (open is Page.ManageStops && open.choosingDate) "选择新日期" else open.label

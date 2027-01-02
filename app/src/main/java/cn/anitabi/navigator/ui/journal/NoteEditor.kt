@@ -2,6 +2,7 @@ package cn.anitabi.navigator.ui.journal
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,7 +30,26 @@ private fun NoteText(value: String, change: (String) -> Unit) {
 }
 
 @Composable
-private fun SaveRecord(attachment: PendingPhoto, enabled: Boolean, save: () -> Unit) {
+private fun SaveRecord(book: Book, page: Page.Editor, changed: Boolean, enabled: Boolean, save: () -> Unit) {
+    val attachment = page.attachment
+    // Keep only a flag on the page. The save action always uses the currently composed fields.
+    SideEffect { page.changed = changed }
+    if (page.exit != null && page === book.active) InkDialog(
+        onDismissRequest = { page.exit = null },
+        title = { Text("保存这次修改？") },
+        text = {
+            Text(when {
+                enabled -> "放弃后，未保存的文字、配图和其他修改将丢失。"
+                page is Page.Note -> "请先输入手记或添加照片，再保存。"
+                else -> "请先补充提醒来源，再保存。"
+            })
+        },
+        dismissButton = {
+            DialogAction("放弃", { book.discardEdits(page) }, warning = true)
+            DialogAction("继续编辑", { page.exit = null })
+        },
+        confirmButton = { DialogAction("保存", save, enabled = enabled && !attachment.busy, primary = true) },
+    )
     InkButton(if (attachment.busy) "正在处理…" else "保存记录", save,
         Modifier.fillMaxWidth().padding(vertical = Space.s).testTag("journal_save"),
         enabled = enabled && !attachment.busy)
@@ -46,7 +66,8 @@ internal fun NotePage(book: Book, journal: Journal, page: Page.Note) {
     val day = site?.let { journal.recordingDay(it, page.day) }
     val zone = old?.zone ?: day?.zone ?: ZoneId.systemDefault().id
     var customDate by rememberSaveable { mutableStateOf<String?>(null) }
-    val date = customDate ?: old?.date?.toString() ?: LocalDate.now(ZoneId.of(zone)).toString()
+    val initialDate = rememberSaveable { old?.date?.toString() ?: LocalDate.now(ZoneId.of(zone)).toString() }
+    val date = customDate ?: initialDate
     var text by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }
     val attachment = page.attachment
     Column {
@@ -77,7 +98,10 @@ internal fun NotePage(book: Book, journal: Journal, page: Page.Note) {
                 }
             }
         }
-        SaveRecord(attachment, text.isNotBlank() || old?.photo != null || attachment.file != null) {
+        SaveRecord(book, page,
+            changed = text != old?.note.orEmpty() || date != initialDate,
+            enabled = text.isNotBlank() || old?.photo != null || attachment.file != null,
+        ) {
             val base = old ?: JournalNote(zone = zone)
             val note = base.copy(note = text.trim(), dateMillis = dated(base.dateMillis, zone, date))
             attachment.save(book, page) { photo ->
@@ -103,7 +127,8 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
     val old = page.visit
     val day = journal.recordingDay(scene, page.day)
     val zone = old?.zone ?: day?.zone ?: ZoneId.systemDefault().id
-    var date by rememberSaveable { mutableStateOf(old?.date?.toString() ?: LocalDate.now(ZoneId.of(zone)).toString()) }
+    val initialDate = rememberSaveable { old?.date?.toString() ?: LocalDate.now(ZoneId.of(zone)).toString() }
+    var date by rememberSaveable { mutableStateOf(initialDate) }
     val stop = day?.stops?.find { it.scene.id == scene.id }?.id ?: page.route?.fallbackStop(scene)
     val latest = remember(journal.visits, scene.id, date, stop) {
         if (old == null) journal.latestAtStop(scene, stop, LocalDate.parse(date)) else null
@@ -111,7 +136,8 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
     var separate by rememberSaveable(date, stop) { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }
     var tip by rememberSaveable { mutableStateOf(old?.tip.orEmpty()) }
-    var origin by rememberSaveable { mutableStateOf(old?.source?.ifBlank { null } ?: "本人现场记录") }
+    val initialOrigin = old?.source?.ifBlank { null } ?: "本人现场记录"
+    var origin by rememberSaveable { mutableStateOf(initialOrigin) }
     var state by rememberSaveable { mutableStateOf(old?.status ?: Shooting.VISITED) }
     val attachment = page.attachment
     Column {
@@ -140,7 +166,12 @@ internal fun WritePage(book: Book, journal: Journal, page: Page.Write) {
                 }
             }
         }
-        SaveRecord(attachment, tip.isBlank() || origin.isNotBlank()) {
+        SaveRecord(book, page,
+            changed = note != old?.note.orEmpty() || date != initialDate || separate ||
+                tip != old?.tip.orEmpty() || (tip.isNotBlank() && origin != initialOrigin) ||
+                state != (old?.status ?: Shooting.VISITED),
+            enabled = tip.isBlank() || origin.isNotBlank(),
+        ) {
             val base = old ?: JournalNote(zone = zone).atScene(scene, day).copy(stopId = stop)
             val visit = base.copy(status = state, dateMillis = dated(base.dateMillis, zone, date), note = note.trim(),
                 tip = tip.trim(), source = origin.trim().takeIf { tip.isNotBlank() }.orEmpty())

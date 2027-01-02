@@ -44,6 +44,10 @@ internal class DirectionWatch {
         val active = plan.legs.getOrNull(progress.legIndex)
         if (active == null || active.transit != null || active.mode == TravelMode.TRANSIT ||
             progress.state != NavigationState.NAVIGATING || progress.isPaused || update.requestReroute) return null
+        if (update.confirmingPosition) {
+            shown = null
+            return null
+        }
         if (index != progress.legIndex || active !== leg) {
             val samePath = index == progress.legIndex && active.geometry == leg?.geometry && active.steps == leg?.steps
             if (!samePath) {

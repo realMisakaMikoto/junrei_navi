@@ -69,7 +69,7 @@ class ScenePictureLayoutTest {
         val shots = layout(*dots, focused = "98", chosen = setOf("16"))
         assertEquals(104, shots.size)
         val drawn = exposedPictures(shots, 1f)
-        assertTrue(drawn.size in 2..15)
+        assertEquals(1, drawn.size)
         assertEquals("98", drawn.first().place.id)
         assertEquals("16", drawn.first().neighbors(shots)[1].id)
         val neighbors = drawn.first().neighbors(shots)
@@ -77,14 +77,23 @@ class ScenePictureLayoutTest {
         assertEquals(dots.map { it.id }.toSet(), neighbors.map { it.id }.toSet())
     }
 
-    @Test fun skipOnlyTheFullyHiddenImageAndRevealItWhenTheFrontChanges() {
+    @Test fun keepThumbnailsApartAndRevealTheNextWhenTheFrontChanges() {
         val back = layout(dot(1, 150, 230)).single()
         val left = layout(dot(2, 130, 230)).single()
         val right = layout(dot(3, 170, 230)).single()
         val pile = listOf(back, left, right)
-        assertEquals(listOf(right, left), exposedPictures(pile, 1f))
+        assertEquals(listOf(right), exposedPictures(pile, 1f))
+        assertEquals(listOf(left), exposedPictures(pile.dropLast(1), 1f))
         assertTrue(back.place in left.neighbors(pile))
-        assertEquals(listOf(right, back), exposedPictures(listOf(back, right), 1f))
+        assertEquals(listOf(right), exposedPictures(listOf(back, right), 1f))
+    }
+
+    @Test fun aFocusGetsTheOnlyPreviewAndTheStreetHasAtMostFour() {
+        val dots = Array(12) { dot(it + 1, 55 + it % 4 * 90, 95 + it / 4 * 95) }
+        val pictures = layout(*dots)
+        assertEquals(4, streetPictures(pictures, 1f, null, emptySet()).size)
+        assertEquals(listOf("1"), streetPictures(pictures, 1f, "1", setOf("3")).map { it.place.id })
+        assertEquals(setOf("2", "7"), streetPictures(pictures, 1f, null, setOf("2", "7")).map { it.place.id }.toSet())
     }
 
     @Test fun aBusyStreetStillLeavesEnoughOfEachThumbnailToIdentifyIt() {

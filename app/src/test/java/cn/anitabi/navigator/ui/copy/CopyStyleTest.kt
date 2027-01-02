@@ -63,7 +63,6 @@ class CopyStyleTest {
         "pill" to TripCopy.pill(3),
         "tripsProgress" to TripsCopy.progress(3, 7),
         "tripsUnreadable" to TripsCopy.unreadable(2),
-        "tripsReplace" to SavedTripCopy.replaceBody(4),
         "stay" to PlannerCopy.stay(15),
         "noStay" to PlannerCopy.stay(0),
         "orderPosition" to OrderCopy.position(3, 7),

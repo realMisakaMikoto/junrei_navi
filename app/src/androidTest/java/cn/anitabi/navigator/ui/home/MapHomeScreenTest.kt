@@ -143,7 +143,7 @@ class MapHomeScreenTest {
         composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assert(hasText(WorkCopy.REMOVE_ALL)).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals("the other work stays", setOf(id(102, 0)), harness.selectedIds) }
         composeRule.onNodeWithText(WorkCopy.removedAll(all.size)).assertIsDisplayed()
-        composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assert(hasText(WorkCopy.ADD_ALL)).assertIsEnabled()
+        composeRule.onNodeWithTag(TestTags.WORK_ADD_ALL).assert(hasText(WorkCopy.addAll(all.size))).assertIsEnabled()
     }
 
     @Test fun planNeedsSpotsOnOneMap() {
@@ -169,6 +169,25 @@ class MapHomeScreenTest {
         show(harness)
         composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(1, harness.totalFakeMaps) }
+    }
+
+    @Test fun noLocationAndNoIndexShowsProgressThenOffersTheRightRetry() {
+        var discovery by mutableStateOf(fixture().copy(data = DiscoveryState(), pointsById = emptyMap()))
+        val actions = HomeActions(onRefresh = { discovery = fixture() })
+        val controls = MapControlAreas()
+        composeRule.setContent {
+            AnitabiTheme(appearance = AppAppearance.LIGHT) {
+                HomeMap(HomeUi(discovery), actions, SheetInsets(72.dp, 72.dp, 0.dp, false), {}, {},
+                    mapContent = { Box(it) }, controls = controls, freeMapTop = 72.dp)
+            }
+        }
+        composeRule.onNodeWithText(HomeCopy.PLACES_LOADING).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).assertDoesNotExist()
+        composeRule.runOnIdle { discovery = discovery.copy(data = DiscoveryState(initialized = true)) }
+        composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertIsDisplayed()
+        composeRule.onNodeWithText(CommonCopy.RETRY).performClick()
+        composeRule.onNodeWithTag(TestTags.DISCOVERY_MAP).assertIsDisplayed()
+        composeRule.onNodeWithText(WorkCopy.COULD_NOT_LOAD).assertDoesNotExist()
     }
 
     @Test fun mapFailureOffersRetryInsteadOfAList() {
@@ -264,7 +283,7 @@ class MapHomeScreenTest {
         val harness = HomeHarness()
         show(harness, width = 320.dp, height = 520.dp, fontScale = 2f, bars = Insets.NONE)
         harness.open(DiscoveryPanel.Subject(101))
-        listOf(SUBJECT_101, WorkCopy.ALL_POINTS, ScopeCopy.PIN, WorkCopy.ADD_ALL).forEach(::assertNotCut)
+        listOf(SUBJECT_101, WorkCopy.ALL_POINTS, ScopeCopy.PIN, WorkCopy.addAll(points.count { it.subjectId == 101L })).forEach(::assertNotCut)
 
         val card = composeRule.onNodeWithTag(TestTags.SHEET).getUnclippedBoundsInRoot()
         val list = composeRule.onNodeWithTag(TestTags.SHEET_LIST).getUnclippedBoundsInRoot()

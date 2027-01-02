@@ -73,6 +73,7 @@ internal class DiscoveryViewportDots(
     val unfinished: Set<Long> = emptySet(),
     val cameraRevision: Int = -1,
     val exposed: List<ScenePicture> = pictures.asReversed(),
+    val clusters: List<DiscoveryCluster> = emptyList(),
 ) {
     /** Made along with the rest, away from the main thread: there can be tens of thousands. */
     val ids: Set<String> = visible.mapTo(HashSet(visible.size)) { it.id }
@@ -89,12 +90,15 @@ internal class DiscoveryMapState {
     /** Kept while only some works are shown, so that the whole map is back at once. Plain: nothing is drawn from them directly. */
     var wholeIndex: DiscoveryWholeIndex? = null
     var wholeDots: DiscoveryWholeDots? = null
+    var groupTargets: DiscoveryGroupTargets? = null
     var pictureTap: ((ScreenPoint, Boolean) -> Boolean)? = null
     var metadata: DiscoveryPointLookup? = null
     var adapter by mutableStateOf<DiscoveryMapAdapter?>(null)
     var width by mutableIntStateOf(0)
     var height by mutableIntStateOf(0)
     var cameraRevision by mutableIntStateOf(0)
+    // Read only while drawing the location overlay, never when computing a settled viewport.
+    var projectionFrame by mutableIntStateOf(0)
     var cameraMoving by mutableStateOf(false)
     var index by mutableStateOf<DiscoverySpatialIndex?>(null)
     var displayPoints by mutableStateOf<Map<String, GeoPoint>>(emptyMap())

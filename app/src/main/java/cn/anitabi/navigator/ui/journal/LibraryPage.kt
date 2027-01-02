@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -22,8 +21,10 @@ import cn.anitabi.navigator.data.images.AnitabiImageVariant
 import cn.anitabi.navigator.data.journal.*
 import cn.anitabi.navigator.data.repository.SavedTour
 import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.design.*
 import cn.anitabi.navigator.ui.discovery.DiscoveryImage
+import cn.anitabi.navigator.ui.home.isKeyboardUp
 import cn.anitabi.navigator.ui.navigation.rememberNow
 import kotlinx.coroutines.launch
 
@@ -44,7 +45,7 @@ internal fun TripActions() {
     // A separate row would push the first place and its remove button behind the planner footer.
     var open by remember { mutableStateOf(false) }
     Box {
-        TextAction("手帳", { open = true }, Modifier.testTag("trip_journal_menu"), icon = Icons.AutoMirrored.Rounded.MenuBook)
+        TextAction("更多操作", { open = true }, Modifier.testTag("trip_journal_menu"))
         InkMenu(expanded = open, onDismissRequest = { open = false }) {
             InkMenuItem("安排多日", { open = false; book.open(Page.Add(book.selected(), fromDraft = true)) })
             InkMenuItem("离线准备", { open = false; book.open(Page.Offline(book.selected())) })
@@ -72,7 +73,8 @@ internal fun PlansPage(book: Book, journal: Journal) {
                     }
                     Text("先收集地点，创建行程后再按天多选。", style = MaterialTheme.typography.bodyMedium, color = c.inkMuted)
                 } else {
-                    PlanLink("选点草稿", if (large) "${selection.size} 个地点" else "${selection.size} 个地点 · 按天安排", Icons.Rounded.Bookmarks,
+                    val count = TripCopy.count(selection.size, selection.count { it.personal })
+                    PlanLink(TripCopy.TITLE, if (large) count else "$count · 按天安排", Icons.Rounded.Bookmarks,
                         { book.open(Page.Add(selection, fromDraft = true)) }, Modifier.testTag("journal_draft"), featured = true)
                 }
                 ButtonRow {
@@ -139,6 +141,20 @@ internal fun SceneThumbnail(scene: Scene, modifier: Modifier = Modifier) {
         compact = true, background = LocalAppColors.current.surfaceStrong)
 }
 
+private val episodeTerm = Regex("""(?:EP\s*|第\s*)?(\d+)(?:\s*[话話集])?""", RegexOption.IGNORE_CASE)
+
+private fun String.episodeIndex() = episodeTerm.matchEntire(trim())?.groupValues?.get(1)?.toIntOrNull()
+
+internal fun Scene.matchesFavorite(term: String, location: String?): Boolean {
+    val query = term.trim()
+    if (query.isEmpty()) return true
+    // Keep literal digits in titles and places. Only episode numbers lose their padding.
+    if (listOfNotNull(name, workName, work?.name, location, city).any { it.contains(query, ignoreCase = true) }) return true
+    val number = query.episodeIndex()
+    return if (number != null) episode?.episodeIndex() == number
+    else badge?.contains(query, ignoreCase = true) == true
+}
+
 @Composable
 internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, onHome: Boolean) {
     val day = page.dayId?.let(journal::day)
@@ -148,13 +164,22 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, o
     var wish by rememberSaveable { mutableStateOf(false) }
     val ids = page.ids
     val filtersReady = hasSettledOn(cities to wish)
+    val typing = isKeyboardUp()
     val areas by book.app.placeGuide.areas.collectAsStateWithLifecycle()
     fun labelOf(site: Scene) = areas?.label(site.point.coordinate)
-    val groups = remember(journal.favorites, query, wish, cities, areas) {
-        journal.favorites.filter { saved ->
-            val site = saved.scene
-            (!wish || saved.wish) && listOfNotNull(site.name, labelOf(site), site.workName, site.episode, site.badge)
-                .any { it.contains(query.trim(), ignoreCase = true) }
+    val discovery by book.discovery.state.collectAsStateWithLifecycle()
+    val favorites = remember(journal.favorites, discovery.pointsById, discovery.data.snapshot?.subjects) {
+        val works = discovery.data.snapshot?.subjects.orEmpty().associateBy { it.id }
+        journal.favorites.map { saved ->
+            val point = discovery.pointsById[saved.scene.id]
+            if (point == null) saved else saved.copy(scene = saved.scene.withDetails(point, works[point.subjectId]))
+        }
+    }
+    val taken = remember(journal.visits) { journal.visits.collectedIds() }
+    val retakes = remember(journal.visits) { journal.visits.pendingRetakeIds() }
+    val groups = remember(favorites, query, wish, cities, areas) {
+        favorites.filter { saved ->
+            (!wish || saved.wish) && saved.scene.matchesFavorite(query, labelOf(saved.scene))
         }.groupBy { if (cities) labelOf(it.scene) ?: "未标城市" else it.scene.workName ?: "自选地点" }
     }
     val selected = ids.filterNot { it in existing }.mapNotNull { id -> journal.favorites.find { it.scene.id == id }?.scene }
@@ -163,12 +188,13 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, o
             BookList {
                 item {
                     if (day != null) Notice("添加到 ${day.date}")
-                    if (page.browsing && journal.favorites.isNotEmpty()) {
+                    // Keep the first match above the keyboard, including its episode and wish status.
+                    if (!typing && page.browsing && journal.favorites.isNotEmpty()) {
                         PlanButton("多选放入草稿", { book.open(Page.Favorites()) },
                             Modifier.fillMaxWidth().testTag("favorites_select"), icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
                     }
                     PaperField("搜索收藏", query, { query = it }, "作品、城市、地点或话数")
-                    ButtonRow {
+                    if (!typing || cities || wish) ButtonRow {
                         TextAction(if (cities) "按作品分组" else "按城市分组", { if (filtersReady) cities = !cities }, icon = Icons.Rounded.LocationCity)
                         TextAction(if (wish) "显示全部" else "只看想去", { if (filtersReady) wish = !wish }, icon = Icons.Rounded.FavoriteBorder, checked = wish)
                     }
@@ -196,7 +222,10 @@ internal fun FavoritesPage(book: Book, journal: Journal, page: Page.Favorites, o
                     items(group, key = { it.scene.id }) { chosen ->
                         val site = chosen.scene
                         SceneRow(site, { book.open(Page.View(site, page.dayId)) },
-                            listOfNotNull(labelOf(site), "想去".takeIf { chosen.wish }).joinToString(" · "), trailing = if (page.recording || page.browsing) null else ({
+                            listOfNotNull(
+                                "想去".takeIf { chosen.wish }, "已拍".takeIf { site.id in taken },
+                                "待补拍".takeIf { site.id in retakes }, labelOf(site),
+                            ).joinToString(" · "), trailing = if (page.recording || page.browsing) null else ({
                                 val on = site.id in ids
                                 PickAction(on, { page.ids = if (on) ids - site.id else ids + site.id },
                                     Modifier.testTag("favorite_pick_${site.id}"), available = site.id !in existing)

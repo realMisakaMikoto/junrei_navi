@@ -21,7 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import cn.anitabi.navigator.ui.TestTags
-import cn.anitabi.navigator.ui.copy.CommonCopy
+import cn.anitabi.navigator.ui.search.SearchUiState
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.Motion
@@ -45,7 +45,7 @@ private val ROOM_WITH_TRIP_ROW = LIST_ROOM + ABOVE_TRIP_ROW + Size.rowMin + BELO
  *
  * Not a composable on purpose, for the parts of a layer have to be made outside composition.
  */
-internal fun LayerSlots.withTripRow(count: Int, onOpen: () -> Unit) = LayerSlots(
+internal fun LayerSlots.withTripRow(count: Int, selection: SearchUiState, onOpen: () -> Unit) = LayerSlots(
     header = header,
     body = {
         val least = with(LocalDensity.current) { ROOM_WITH_TRIP_ROW.roundToPx() }
@@ -53,7 +53,7 @@ internal fun LayerSlots.withTripRow(count: Int, onOpen: () -> Unit) = LayerSlots
         var hasRoom by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().onSizeChanged { hasRoom = it.height >= least }) {
             Column(Modifier.fillMaxWidth().weight(1f)) { body(this) }
-            TripRow(count, hasRoom, onOpen)
+            TripRow(count, selection, hasRoom, onOpen)
         }
     },
     footer = footer,
@@ -61,8 +61,9 @@ internal fun LayerSlots.withTripRow(count: Int, onOpen: () -> Unit) = LayerSlots
 )
 
 @Composable
-private fun TripRow(count: Int, hasRoom: Boolean, onOpen: () -> Unit) {
-    val shown = rememberLast(count.takeIf { it > 0 }) ?: count
+private fun TripRow(count: Int, selection: SearchUiState, hasRoom: Boolean, onOpen: () -> Unit) {
+    val label = TripCopy.count(count, selection.personalCount.coerceAtMost(count))
+    val shown = rememberLast(label.takeIf { count > 0 }) ?: label
     AnimatedVisibility(
         visible = count > 0 && hasRoom,
         modifier = Modifier.footerLine(LocalAppColors.current.hairline),
@@ -70,7 +71,7 @@ private fun TripRow(count: Int, hasRoom: Boolean, onOpen: () -> Unit) {
         exit = shrinkVertically(Motion.spatial(IntSize.VisibilityThreshold)) + fadeOut(Motion.fade()),
     ) {
         RowGroup(Modifier.padding(top = ABOVE_TRIP_ROW, bottom = BELOW_TRIP_ROW)) {
-            SettingRow(TripCopy.TITLE, onOpen, Modifier.testTag(TestTags.TRIP_ROW), value = CommonCopy.frames(shown))
+            SettingRow(TripCopy.title(selection.linkedRoute), onOpen, Modifier.testTag(TestTags.TRIP_ROW), value = shown)
         }
     }
 }

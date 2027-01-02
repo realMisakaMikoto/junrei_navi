@@ -10,6 +10,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +80,10 @@ fun MapHomeScreen(
     val message = shownMessage(ui, actions, toast)
     var bearing by remember { mutableFloatStateOf(0f) }
     val holder = rememberSaveableStateHolder()
+    val workAreas = rememberSaveable(saver = mapSaver(
+        save = { areas -> areas.mapKeys { it.key.toString() } },
+        restore = { saved -> mutableStateMapOf<Long, String>().apply { saved.forEach { (k, v) -> put(k.toLong(), v as String) } } },
+    )) { mutableStateMapOf<Long, String>() }
     val controls = remember { MapControlAreas() }
     val book = LocalBook.current
     val covered = book?.active != null && book.active !== book.mapPage && !book.pages.pinning
@@ -99,9 +105,12 @@ fun MapHomeScreen(
         var bottom by remember { mutableStateOf(76.dp) }
         BackHandler(overview && discovering) { discovering = false }
         BackHandler(isLoweredByBack(d.panel, wide) && !freeMap) { actions.onDetent(PanelDetent.HALF) }
-        OpenForTyping(isTyping = panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
+        OpenForTyping(isTyping = !covered && panel == DiscoveryPanel.Search && !wide && isKeyboardUp(), actions.onDetent)
         val isLow = isTooLowForButtons(height, wide, LocalDensity.current.fontScale)
-        val layer = layerSlots(LayerContext(ui, actions, subjects, isLow, isBeside = wide, toast = { toast.value = it }), panel)
+        val layer = layerSlots(
+            LayerContext(ui, actions, subjects, isLow, isBeside = wide, workAreas = workAreas, toast = { toast.value = it }),
+            panel,
+        )
         val inTrip = if (showsTripRow(d.panel, wide)) ui.selection.selectedPointIds.size else 0
         val visible = if (overview && discovering) LayerSlots(
             header = {
@@ -111,12 +120,12 @@ fun MapHomeScreen(
                 }
             }, body = layer.body,
         ) else layer
-        val slots = savedLayer(holder, panel.key, visible.withTripRow(inTrip, actions.onOpenTrip))
+        val slots = savedLayer(holder, panel.key, visible.withTripRow(inTrip, ui.selection, actions.onOpenTrip))
         val onDrag = { actions.mapDragged(d.panel, wide) }
         val drawMap by rememberUpdatedState<@Composable (SheetInsets) -> Unit> { insets ->
             // Counting the works in view must not change the viewport that produced those counts.
             val mapTop = if (ui.ongoing == null) searchHeight else top
-            HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent, controls, if (freeMap) mapTop else 0.dp)
+            HomeMap(ui, actions, insets, { bearing = it }, onDrag, mapContent, controls, freeMapTop = mapTop.takeIf { freeMap })
         }
         val map = remember { movableContentOf<SheetInsets> { drawMap(it) } }
         val special = book?.pages?.let { it.offline != null || it.onMap != null || it.pinning } == true

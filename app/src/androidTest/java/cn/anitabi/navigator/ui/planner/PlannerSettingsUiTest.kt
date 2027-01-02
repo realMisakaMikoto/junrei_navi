@@ -183,7 +183,7 @@ class PlannerSettingsUiTest {
             }
         }
 
-        composeRule.onNodeWithText(PlannerCopy.END).performClick()
+        composeRule.onNodeWithText(PlannerCopy.END).performScrollTo().assertIsDisplayed().performClick()
         choose("Place 1")
 
         composeRule.runOnIdle { assertEquals(listOf("p1"), changes) }
@@ -210,7 +210,7 @@ class PlannerSettingsUiTest {
         listOf(PlannerCopy.START, PlannerCopy.END).forEach { option ->
             // The row of the end may lie where the place for the start has just been tapped.
             composeRule.letButtonsSettle()
-            composeRule.onNodeWithText(option).performClick()
+            composeRule.onNodeWithText(option).performScrollTo().assertIsDisplayed().performClick()
             composeRule.onNodeWithText("Place 299").assertDoesNotExist()
             choose("Place 299")
         }

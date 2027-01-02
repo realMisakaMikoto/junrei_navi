@@ -32,6 +32,8 @@ data class NavigationUpdate(
     val boarding: Boarding = Boarding.UNKNOWN,
     /** With this position the user turned out to be on the next ride. */
     val hasBoarded: Boolean = false,
+    /** A new fix disagrees with the pending turn. Do not reuse that turn while the position settles. */
+    val confirmingPosition: Boolean = false,
 )
 
 /** A position and when it was known, on the clock the engine is driven by. */

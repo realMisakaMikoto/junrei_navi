@@ -8,7 +8,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.AppContainer
 import cn.anitabi.navigator.core.model.TourPlan
 import cn.anitabi.navigator.core.model.isUnstarted
@@ -39,7 +38,6 @@ internal fun SavedTripPage(
     planFailure: String?,
 ) {
     val context = LocalContext.current
-    val draft by container.plannerDraftRepository.state.collectAsStateWithLifecycle()
     val tripStart = rememberSavedTripStart(container.tourRepository, tourId, onStart, onResume)
     SavedTripRoute(
         repository = container.tourRepository,
@@ -57,7 +55,6 @@ internal fun SavedTripPage(
             onOpenSettings = tripStart.openSettings,
         ),
         runningTourId = runningTourId,
-        placesAtStake = draft::placesLostTo,
         refusal = tripStart.refusal,
         planFailure = planFailure,
     )

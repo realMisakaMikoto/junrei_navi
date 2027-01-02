@@ -76,6 +76,40 @@ class OutingTest {
         assertEquals("Fiction", cn.anitabi.navigator.core.model.jointWorkOf(listOf(Anime(-1,"Hotel"), work.anime)).nameCn)
     }
 
+    @Test fun halfDayPicksNearbyDraftStopsWithoutTurningTheWholeWorkIntoRequiredVisits() {
+        val far = List(112) { i -> point(200 + i, "Far $i", 4.0 + i * .01).asScene(work) }
+        val draft = day.copy(stops = (far + listOf(a.asScene(work), c.asScene(work))).map { DayStop(it, required = false) })
+        val request = OutingRequest(draft, available = 240, minutes = 20, includeMore = false, fromDraft = true)
+        val preview = suggest(request, Journal(), index, emptyMap())
+        assertTrue(preview.remaining >= 0)
+        assertEquals(setOf(a.id, c.id), preview.chosen.map { it.stop.scene.id }.toSet())
+        assertEquals(40, preview.day.dwell)
+        assertEquals(114, preview.request.day.next.size)
+        assertEquals(draft.stops.takeLast(2).map { it.id }.toSet(), preview.day.next.map { it.id }.toSet())
+        val more = suggest(request.copy(includeMore = true), Journal(), index, emptyMap())
+        assertTrue(more.remaining >= 0)
+        assertEquals(3, more.chosen.size)
+        assertEquals(3, more.chosen.distinctBy { it.stop.scene.id }.size)
+        assertEquals(114, draft.next.size)
+    }
+
+    @Test fun aManuallyRequiredDraftShotAndAnExistingDayAreKeptEvenWhenTooFar() {
+        val far = DayStop(point(200, "Far", 4.0).asScene(work), required = true)
+        val optional = DayStop(a.asScene(work), required = false)
+        val draft = day.copy(stops = listOf(far, optional))
+        val request = OutingRequest(draft, available = 20, minutes = 30, fromDraft = true)
+        val preview = suggest(request, Journal(), index, emptyMap())
+        assertEquals(far.copy(minutes = 30), preview.day.next.single())
+        assertTrue(preview.remaining < 0)
+        assertEquals(preview, preview.trim())
+        val saved = suggest(request.copy(fromDraft = false), Journal(), index, emptyMap())
+        assertEquals(draft, saved.day)
+        val limited = suggest(request.copy(day = draft.copy(stops = listOf(optional)), includeMore = false),
+            Journal(), index, emptyMap())
+        assertTrue(limited.chosen.isEmpty())
+        assertEquals(optional.id, limited.alternatives.single().stop.id)
+    }
+
     @Test fun rankingUsesPersonalHistoryNotSharedVisitsAndReturnsOneAngleFirst() {
         val journal = Journal(favorites = listOf(Favorite(a.asScene(work))), visits = listOf(
             Visit(c.asScene(work), Shooting.RETAKE), Visit(d.asScene(other), Shooting.RETAKE, shared = true)))

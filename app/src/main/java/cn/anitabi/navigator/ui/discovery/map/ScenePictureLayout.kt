@@ -1,6 +1,5 @@
 package cn.anitabi.navigator.ui.discovery.map
 
-import java.util.BitSet
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -87,42 +86,23 @@ private val STAGGER = listOf(
 
 private fun ScreenRect.expand(by: Float) = ScreenRect(left - by, top - by, right + by, bottom + by)
 
-/** Keep useful thumbnails in front. Every omitted frame must intersect a retained
- * thumbnail so the full-screen carousel can still reach it at the same zoom. */
+/** Keep only complete thumbnails. Every overlapping alternative is still in the viewer. */
 internal fun exposedPictures(pictures: List<ScenePicture>, density: Float): List<ScenePicture> {
-    if (pictures.size < 2) return pictures
-    // In a crowded view a sliver of each picture hides both the scene and the street. Keep the
-    // foreground cards readable. The full list remains available through neighbors() and the pins.
-    val minimumThirds = if (pictures.size >= 6) 2 else 1
-    val rows = HashMap<Int, BitSet>()
-    return pictures.asReversed().filter { picture ->
-        val box = picture.bounds
-        val left = (box.left / density).roundToInt()
-        val right = (box.right / density).roundToInt()
-        val top = (box.top / density).roundToInt()
-        val bottom = (box.bottom / density).roundToInt()
-        var pixels = 0
-        val full = (bottom - top) * (right - left)
-        for (y in top until bottom) {
-            val row = rows[y]
-            if (row == null) pixels += right - left
-            else {
-                var start = row.nextClearBit(left)
-                while (start < right) {
-                    val next = row.nextSetBit(start)
-                    if (next < 0 || next >= right) {
-                        pixels += right - start
-                        break
-                    }
-                    pixels += next - start
-                    start = row.nextClearBit(next)
-                }
-            }
-        }
-        val useful = pixels * 3 >= full * minimumThirds
-        if (useful) for (y in top until bottom) rows.getOrPut(y) { BitSet() }.set(left, right)
-        useful
+    require(density > 0f)
+    val visible = ArrayList<ScenePicture>()
+    for (picture in pictures.asReversed()) {
+        if (visible.none { it.bounds.intersects(picture.bounds) }) visible += picture
     }
+    return visible
+}
+
+/** Leave the street readable. The full set stays available through the dots and the image viewer. */
+internal fun streetPictures(
+    pictures: List<ScenePicture>, density: Float, focused: String?, chosen: Set<String>,
+): List<ScenePicture> {
+    if (focused != null) return listOfNotNull(pictures.lastOrNull { it.place.id == focused })
+    val selected = pictures.filter { it.place.id in chosen }
+    return exposedPictures(selected.ifEmpty { pictures }, density).take(4)
 }
 
 /** Every partly covered frame, including exactly coincident pins, is reachable from the open image. */

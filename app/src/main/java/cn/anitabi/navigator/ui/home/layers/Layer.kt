@@ -37,6 +37,8 @@ internal class LayerContext(
     val isLow: Boolean = false,
     /** The card stands beside the map, not over it. */
     val isBeside: Boolean = false,
+    /** Shared by the independently composed list and footer. */
+    val workAreas: MutableMap<Long, String> = mutableMapOf(),
     val toast: (String) -> Unit,
 ) {
     val discovery get() = ui.discovery

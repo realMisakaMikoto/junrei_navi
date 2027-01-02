@@ -58,7 +58,7 @@ internal fun timelineScale(): Float = LocalDensity.current.fontScale.coerceIn(1f
  */
 @Composable
 fun TimelineRow(
-    number: Int,
+    number: Int?,
     mark: StopMark,
     first: Boolean,
     last: Boolean,
@@ -66,8 +66,11 @@ fun TimelineRow(
     minHeight: Dp = Size.touch,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val nodeSize = NODE_SIZE * timelineScale()
-    RailRow({ StopNode(number, mark, nodeSize) }, nodeSize, first, last, modifier, minHeight, content)
+    val nodeSize = (if (number == null) END_DOT else NODE_SIZE) * timelineScale()
+    RailRow({
+        if (number != null) StopNode(number, mark, nodeSize)
+        else Box(Modifier.size(nodeSize).background(LocalAppColors.current.inkMuted, CircleShape))
+    }, nodeSize, first, last, modifier, minHeight, content)
 }
 
 /**

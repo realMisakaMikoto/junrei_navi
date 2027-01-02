@@ -436,7 +436,7 @@ class NavigationService : Service() {
             offersExternalMap = failedReroute != null && offerMapAfterFailure && !update.progress.isOver,
             rideProgress = prompt.ride?.position,
             rideKey = prompt.ride?.key,
-            guidance = prompt.change?.guidance ?: update.guidance,
+            guidance = if (isRerouting && currentPlan.mode != TravelMode.TRANSIT) null else prompt.change?.guidance ?: update.guidance,
             connectionNotice = when {
             update.progress.isOver || currentPlan.mode != TravelMode.TRANSIT -> null
             now < noticeUntil -> connectionNotice

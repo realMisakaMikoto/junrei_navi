@@ -14,6 +14,12 @@ internal data class WorkProgress(
     val archived: List<Visit>,
 )
 
+internal fun progressPercent(collected: Int, total: Int): String {
+    require(total > 0)
+    val percent = collected * 100L / total
+    return if (collected > 0 && percent == 0L) "不足 1%" else "$percent%"
+}
+
 internal data class Footprints(
     val works: List<WorkProgress>,
     val regions: Map<String?, List<Scene>>,

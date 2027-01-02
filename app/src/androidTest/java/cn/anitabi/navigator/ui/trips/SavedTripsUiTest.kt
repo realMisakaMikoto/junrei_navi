@@ -127,28 +127,21 @@ class SavedTripsUiTest {
     }
 
     @Test
-    fun placesChosenAtHomeAreNotReplacedWithoutAsking() {
-        show(syntheticTripRecord(), placesAtStake = 3)
-
+    fun replanOpensTheSavedTripWithoutAnOfferToReplaceTheMapSelection() {
+        show(syntheticTripRecord())
         composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
-        composeRule.onNodeWithText(SavedTripCopy.replaceBody(3)).assertIsDisplayed()
-        confirm(CommonCopy.CANCEL)
-        composeRule.runOnIdle { assertEquals(null, replanned) }
-
-        composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
-        confirm(SavedTripCopy.REPLACE)
+        composeRule.onNodeWithText("换掉现在选的地点？").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(TRIP, replanned?.storedTour?.id) }
     }
 
     @Test
-    fun theQuestionAboutPlacesChosenAtHomeStaysWhenThePhoneIsTurned() {
-        show(syntheticTripRecord(), placesAtStake = 3)
+    fun restoringASavedTripDoesNotStartPlanning() {
+        show(syntheticTripRecord())
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle { assertEquals(null, replanned) }
         composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
-
-        restoration.emulateSavedInstanceStateRestore()
-        confirm(SavedTripCopy.REPLACE)
         composeRule.runOnIdle { assertEquals(TRIP, replanned?.storedTour?.id) }
     }
 
@@ -249,13 +242,12 @@ class SavedTripsUiTest {
 
     /** Upright there is room for the buttons at the foot of the card, and on its side they are part of the list. */
     @Test
-    fun theQuestionsStayWhenAPhoneInTheLargestTextIsTurned() {
-        show(stoppedTrip(), placesAtStake = 3, window = UPRIGHT, onDelete = { deleted++; false })
+    fun theDeletionQuestionStaysWhenAPhoneInTheLargestTextIsTurned() {
+        show(stoppedTrip(), window = UPRIGHT, onDelete = { deleted++; false })
         composeRule.letButtonsSettle()
         composeRule.onNodeWithText(SavedTripCopy.REPLAN).performClick()
 
         turnTo(ON_ITS_SIDE)
-        confirm(SavedTripCopy.REPLACE)
         composeRule.runOnIdle { assertEquals(TRIP, replanned?.storedTour?.id) }
 
         composeRule.onNodeWithTag(TestTags.TRIP_DELETE).performScrollTo().performClick()
@@ -323,7 +315,6 @@ class SavedTripsUiTest {
     private fun show(
         trip: SavedTour,
         runningTourId: String? = null,
-        placesAtStake: Int = 0,
         refusal: String? = null,
         planFailure: String? = null,
         window: DpSize? = null,
@@ -340,7 +331,7 @@ class SavedTripsUiTest {
                         onBack = { backs++ }, onReplan = { replanned = it }, onAgain = { again = it },
                         onDelete = onDelete, onOpenSettings = { settingsOpened++ },
                     ),
-                    runningTourId = runningTourId, placesAtStake = { placesAtStake }, refusal = this.refusal,
+                    runningTourId = runningTourId, refusal = this.refusal,
                     planFailure = planFailure,
                     map = { _, _ -> },
                 )

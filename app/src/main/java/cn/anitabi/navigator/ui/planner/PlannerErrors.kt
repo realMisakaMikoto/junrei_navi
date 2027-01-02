@@ -59,6 +59,7 @@ internal fun PlannerRouteError(
     onUseExternalMap: () -> Unit,
     onOpenSettings: (PlannerProblem) -> Unit,
     modifier: Modifier = Modifier,
+    chooseOrigin: (@Composable () -> Unit)? = null,
 ) {
     val message = state.errorMessage ?: return
     val problem = state.problem
@@ -76,6 +77,7 @@ internal fun PlannerRouteError(
         onUseExternalMap = if (target != null) ({ choosing = true }) else null,
         onFollowStops = onUseExternalMap.takeIf { offer != null && offer.legs.size > 1 },
         settingsLabel = problem.settingsLabel(),
+        chooseOrigin = chooseOrigin,
         onOpenSettings = { onOpenSettings(problem) },
     )
     val segment = state.unavailableRouteSegment
@@ -116,6 +118,7 @@ internal fun PlannerErrorCard(
     onFollowStops: (() -> Unit)? = null,
     settingsLabel: String? = null,
     onOpenSettings: () -> Unit = {},
+    chooseOrigin: (@Composable () -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     Column(
@@ -145,7 +148,10 @@ internal fun PlannerErrorCard(
         }
         Column(Modifier.padding(end = Space.m)) {
             Text(message, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
-            settingsLabel?.let { OutlineButton(it, onOpenSettings, Modifier.fillMaxWidth().padding(top = Space.m)) }
+            if (chooseOrigin != null) {
+                chooseOrigin()
+                settingsLabel?.let { TextAction(it, onOpenSettings, Modifier.fillMaxWidth()) }
+            } else settingsLabel?.let { OutlineButton(it, onOpenSettings, Modifier.fillMaxWidth().padding(top = Space.m)) }
             onUseExternalMap?.let { ExternalMapAction(it) }
             onFollowStops?.let { TextAction("按行程逐段导航", it, Modifier.fillMaxWidth()) }
         }

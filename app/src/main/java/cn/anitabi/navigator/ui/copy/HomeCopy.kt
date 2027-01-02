@@ -21,6 +21,7 @@ object HomeCopy {
     const val PARTIAL = "还有地点在加载，结果可能不全"
     const val OFFLINE = "没连上，地点可能不是最新的"
     const val STALE = "没能更新，地点可能不是最新的"
+    const val PLACES_LOADING = "正在加载地点…"
     const val MAP_FAILED = "地图没加载出来"
     const val LOCATE = "定位"
     const val LOCATING = "正在定位"
@@ -62,8 +63,9 @@ object SearchCopy {
 }
 
 object WorkCopy {
-    const val ALL_POINTS = "全部地点"
-    const val ADD_ALL = "全部加入"
+    const val ALL_POINTS = "地图总览"
+    fun addAll(count: Int) = "加入全作 ${CommonCopy.frames(count)}"
+    fun addArea(area: String, count: Int) = "加入$area ${CommonCopy.frames(count)}"
     const val REMOVE_ALL = "全部移出"
     const val BY_GROUP = "按分组"
     const val BY_EPISODE = "按话数"
@@ -106,26 +108,42 @@ object PointCopy {
 }
 
 object TripCopy {
-    const val TITLE = "行程"
+    const val TITLE = "选点草稿"
+    fun title(linked: Boolean) = if (linked) "当天路线" else TITLE
     const val CLEAR = "清空"
     const val PLAN = "规划路线"
 
     /** A single place is no order to plan, so the way leads there from where the user is. */
     const val ONE_PLACE = "只有 1 个地点，从当前位置直接过去"
     const val MIXED_REGIONS = "中国大陆和其他地区的地点不能排进同一条路线"
-    const val CLEAR_TITLE = "清空行程？"
+    const val CLEAR_TITLE = "清空选点草稿？"
     const val EMPTY = "还没有地点，在地图或作品里点加号加入"
     const val FIND = "去找地点"
 
     /** Heads the places of a work that none of them names. */
     const val OTHER_WORK = "其他作品"
-    fun clearBody(n: Int) = "${CommonCopy.frames(n)}会从行程里移除"
-    fun pill(n: Int) = "行程 · $n"
+    fun count(total: Int, personal: Int = 0): String = when (personal) {
+        0 -> CommonCopy.frames(total)
+        total -> "$personal 个自选地点"
+        else -> "${CommonCopy.frames(total - personal)}，另有 $personal 个自选地点"
+    }
+
+    fun clearBody(n: Int, personal: Int = 0, linked: Boolean = false) =
+        "仅从地图的${title(linked)}中移除 ${count(n, personal)}。已保存的行程仍可在「行程」中查看"
+
+    fun pill(n: Int, personal: Int = 0, linked: Boolean = false): String {
+        val summary = when (personal) {
+            0 -> "$n 镜头"
+            n -> "$n 自选"
+            else -> "${n - personal} 镜头 + $personal 自选"
+        }
+        return "${title(linked)} · $summary"
+    }
 }
 
 object TripsCopy {
     const val TITLE = "我的行程"
-    const val DRAFT = "未完成的规划"
+    const val DRAFT = "选点草稿"
     const val CONTINUE = "继续"
     const val EMPTY = "还没有保存的行程"
     const val FAILED = "行程没加载出来"

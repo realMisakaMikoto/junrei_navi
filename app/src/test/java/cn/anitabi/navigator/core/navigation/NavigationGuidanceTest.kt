@@ -594,6 +594,37 @@ class NavigationGuidanceTest {
         assertEquals(NavigationState.NEXT_STOP, engine.progress.state)
     }
 
+    @Test
+    fun `a GPS jump never points four kilometres back with only fifty metres left`() {
+        val corner = GeoPoint(0.0, 0.001)
+        val goal = GeoPoint(0.0382, 0.001)
+        val close = GeoPoint(0.03775, 0.001)
+        val steps = listOf(
+            RouteStep("向东", 111.0, 80.0, start, TurnKind.STRAIGHT),
+            RouteStep("左转", 4250.0, 3000.0, corner, TurnKind.LEFT),
+        )
+        val trip = plan(MapProvider.GOOGLE, emptyList()).copy(
+            legs = listOf(leg(listOf(start, corner, goal), steps, MapProvider.GOOGLE, "a", 4361.0)),
+        )
+        val engine = NavigationEngine(trip, NavigationProgress("tour", state = NavigationState.NAVIGATING))
+        assertEquals(TurnKind.LEFT, engine.onLocation(start, 0).guidance?.turn)
+        val jumped = engine.onLocation(close, 1000)
+        assertEquals(50.0, jumped.remainingDistanceMeters, 1.0)
+        assertNull(jumped.guidance)
+        assertTrue(jumped.instruction.isEmpty())
+        assertTrue(jumped.confirmingPosition)
+        val message = cn.anitabi.navigator.navigation.navigationSentence(trip, jumped)
+        assertNull(message.spoken)
+        assertEquals("正在确认位置", message.shown)
+        assertNull(engine.onTick(2000).guidance)
+        // A bad fix must not advance the route irreversibly.
+        assertEquals(TurnKind.LEFT, engine.onLocation(start, 3000).guidance?.turn)
+        engine.onLocation(corner, 100_000)
+        val next = engine.onLocation(GeoPoint(0.002, 0.001), 280_000)
+        assertEquals(TurnKind.ARRIVE, next.guidance?.turn)
+        assertTrue(requireNotNull(next.guidance?.distanceMeters) <= next.remainingDistanceMeters + 0.01)
+    }
+
     private fun stayingAtFirst(): NavigationEngine = engineFor(MapProvider.GOOGLE, null, null, null).apply {
         onLocation(first.coordinate, 1_000L)
         onTick(2_000L)

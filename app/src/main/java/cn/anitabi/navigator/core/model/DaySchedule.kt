@@ -30,6 +30,29 @@ data class DaySchedule(
     fun stay(id: String?, fallback: Int): Int = id?.let { rules[it]?.minutes } ?: fallback
 }
 
+/** Start and return pins belong to the route, but do not consume a visit number.
+ * Journal stops (including personal visits and shared zero-minute frames) always have a visit ID.
+ */
+internal data class RouteEndpoints(val origin: String? = null, val station: String? = null) {
+    fun label(id: String): String? = when (id) {
+        origin -> "起点"
+        station -> "返程"
+        else -> null
+    }
+
+    fun numbers(points: List<PilgrimagePoint>, first: Int = 1): List<Int?> {
+        var next = first
+        return points.map { if (label(it.id) == null) next++ else null }
+    }
+}
+
+internal fun DaySchedule?.endpoints(): RouteEndpoints {
+    val origin = this?.rules?.entries?.firstOrNull { (id, rule) ->
+        id != returnPointId && rule.personal && rule.hideOnShare && rule.minutes == 0 && rule.visitId.isEmpty()
+    }?.key
+    return RouteEndpoints(origin, this?.returnPointId)
+}
+
 @Serializable
 data class StopRule(
     val minutes: Int,

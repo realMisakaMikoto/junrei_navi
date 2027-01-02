@@ -31,7 +31,9 @@ import cn.anitabi.navigator.ui.journal.Book
 import cn.anitabi.navigator.ui.journal.BookPages
 import cn.anitabi.navigator.ui.journal.BookOverlay
 import cn.anitabi.navigator.ui.journal.LocalBook
+import cn.anitabi.navigator.ui.journal.Page
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.data.repository.PlannerDraftRepository
 import cn.anitabi.navigator.core.model.laterStopsOf
 import cn.anitabi.navigator.core.navigation.isOver
 import cn.anitabi.navigator.navigation.NavigationViewModel
@@ -63,11 +65,13 @@ import kotlinx.coroutines.launch
 internal object AppRoutes {
     const val HOME = "home"
     const val PLANNER = "planner/{draftId}"
+    const val PREVIEW = "preview/{draftId}"
     const val NAVIGATION = "navigation"
     const val TRIP = "trip/{id}"
     const val SETTINGS = "settings"
     const val ROUTE_SERVICE = "route-service"
     fun planner(draftId: String) = "planner/$draftId"
+    fun preview(draftId: String) = "preview/$draftId"
     fun trip(id: String) = "trip/$id"
 }
 
@@ -95,6 +99,15 @@ internal fun NavHostController.open(route: String) {
 private fun NavHostController.leave(route: String) {
     popBackStack(route, inclusive = true)
 }
+
+internal fun AppContainer.plannerFactory(drafts: PlannerDraftRepository) = PlannerViewModel.Factory(
+    planner = tourPlanner,
+    repository = tourRepository,
+    locationProvider = locationProvider,
+    draftRepository = drafts,
+    classify = territoryClassifier::classify,
+    isOffline = ::isOffline,
+)
 
 @Composable
 fun AppShell(
@@ -191,19 +204,27 @@ fun AppShell(
     val density = LocalDensity.current
     val sheetMotion = remember { SheetMotion() }
     val pages: BookPages = viewModel()
+    val previewPlanner: PlannerViewModel = viewModel(
+        key = "route-preview", factory = remember(container) { container.plannerFactory(container.routePreviewDrafts) },
+    )
     val book = remember(container, controller, pages) {
         Book(container, pages, scope, discoveryViewModel, searchViewModel,
             openPlanner = { input ->
-                plannerViewModel.dropPreviewOfStartedTrip()
-                val drafts = container.plannerDraftRepository
+                val entry = controller.currentBackStackEntry
+                val page = pages.stack.lastOrNull()
+                val day = (page as? Page.Day)?.id
+                previewPlanner.dropPreviewOfStartedTrip()
+                val drafts = container.routePreviewDrafts
                 drafts.awaitLoaded()
                 val id = drafts.replace(input)
-                drafts.flush(id).also { saved ->
-                    if (saved) {
-                        controller.popBackStack(AppRoutes.HOME, inclusive = false)
-                        controller.open(AppRoutes.planner(id))
-                    }
-                }
+                // A slow write must not reopen a day the user has already left or switched.
+                val ready = drafts.flush(id) && controller.currentBackStackEntry === entry &&
+                    pages.stack.lastOrNull() === page && (page as? Page.Day)?.id == day
+                if (ready) {
+                    controller.popBackStack(AppRoutes.HOME, inclusive = false)
+                    controller.open(AppRoutes.preview(id))
+                } else drafts.clear(id)
+                ready
             },
             goHome = { controller.popBackStack(AppRoutes.HOME, inclusive = false) },
             openSaved = { id -> controller.open(AppRoutes.trip(id)) },
@@ -236,17 +257,21 @@ fun AppShell(
                 onSettings = { controller.open(AppRoutes.SETTINGS) },
             )
         }
-        composable(AppRoutes.PLANNER) { entry ->
-            val draftId = entry.arguments?.getString("draftId").orEmpty()
-            LaunchedEffect(draftId) { plannerViewModel.restoreDraft(draftId) }
-            val close: () -> Unit = {
-                plannerViewModel.cancelPlanning()
-                controller.leave(AppRoutes.PLANNER)
-                // The settings are kept in memory. Should storing them fail, the home screen says so.
-                scope.launch { container.plannerDraftRepository.flush() }
+        for (destination in listOf(AppRoutes.PLANNER, AppRoutes.PREVIEW)) {
+            composable(destination) { entry ->
+                val draftId = entry.arguments?.getString("draftId").orEmpty()
+                val preview = destination == AppRoutes.PREVIEW
+                val model = if (preview) previewPlanner else plannerViewModel
+                LaunchedEffect(draftId) { model.restoreDraft(draftId) }
+                val close: () -> Unit = {
+                    model.cancelPlanning()
+                    controller.leave(destination)
+                    if (preview) container.routePreviewDrafts.clear(draftId)
+                    else scope.launch { container.plannerDraftRepository.flush() }
+                }
+                BackHandler(onBack = close)
+                PlannerRoute(model, close, startNavigation, onOpenRouteService = { controller.open(AppRoutes.ROUTE_SERVICE) })
             }
-            BackHandler(onBack = close)
-            PlannerRoute(plannerViewModel, close, startNavigation, onOpenRouteService = { controller.open(AppRoutes.ROUTE_SERVICE) })
         }
         composable(AppRoutes.NAVIGATION) {
             val addable = remember(selection, navigation.plan) {
@@ -268,7 +293,7 @@ fun AppShell(
         composable(AppRoutes.TRIP) { entry ->
             val planning = rememberPlanOpening(
                 isOnTop = { controller.currentBackStackEntry?.id == entry.id },
-                open = { draftId -> controller.open(AppRoutes.planner(draftId)) },
+                open = { draftId -> controller.open(AppRoutes.preview(draftId)) },
             )
             SavedTripPage(
                 container = container, tourId = entry.arguments?.getString("id").orEmpty(),
@@ -276,8 +301,8 @@ fun AppShell(
                 onBack = { controller.leave(AppRoutes.TRIP) },
                 onStart = startNavigation,
                 onResume = { trip -> navigationViewModel.resume(trip.plan, trip.progress); openNavigation() },
-                onReplan = { saved -> planning.start { plannerViewModel.prepareReplan(saved) } },
-                onAgain = { saved -> planning.start { plannerViewModel.prepareAgain(saved) } },
+                onReplan = { saved -> planning.start { previewPlanner.prepareReplan(saved) } },
+                onAgain = { saved -> planning.start { previewPlanner.prepareAgain(saved) } },
                 planFailure = planning.failure,
             )
         }
@@ -306,7 +331,12 @@ fun AppShell(
         }
         composable(AppRoutes.ROUTE_SERVICE) {
             // The planner may still be showing what was wrong with the service before.
-            val desk = remember { ReportingKeyDesk(container.keyDesk) { plannerViewModel.problemSolved(PlannerProblem.ROUTE_SERVICE) } }
+            val desk = remember {
+                ReportingKeyDesk(container.keyDesk) {
+                    plannerViewModel.problemSolved(PlannerProblem.ROUTE_SERVICE)
+                    previewPlanner.problemSolved(PlannerProblem.ROUTE_SERVICE)
+                }
+            }
             RouteServiceScreen(desk, onBack = { controller.leave(AppRoutes.ROUTE_SERVICE) })
         }
     }

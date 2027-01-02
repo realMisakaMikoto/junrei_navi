@@ -42,6 +42,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -76,6 +77,7 @@ import cn.anitabi.navigator.data.journal.Journal
 import cn.anitabi.navigator.data.journal.JournalDay
 import cn.anitabi.navigator.data.journal.Journey
 import cn.anitabi.navigator.data.journal.asScene
+import cn.anitabi.navigator.data.journal.personalPlace
 import cn.anitabi.navigator.navigation.ActiveNavigationStore
 import cn.anitabi.navigator.navigation.AndroidLocationProvider
 import cn.anitabi.navigator.navigation.NavigationRuntime
@@ -91,6 +93,8 @@ import cn.anitabi.navigator.ui.copy.SavedTripCopy
 import cn.anitabi.navigator.ui.copy.TripCopy
 import cn.anitabi.navigator.ui.copy.TripsCopy
 import cn.anitabi.navigator.ui.discovery.map.DiscoveryCameraPosition
+import cn.anitabi.navigator.ui.journal.BookPages
+import cn.anitabi.navigator.ui.journal.Page
 import cn.anitabi.navigator.ui.search.SearchViewModel
 import cn.anitabi.navigator.ui.trips.syntheticTrip
 import org.junit.After
@@ -222,6 +226,71 @@ class AppShellInstrumentedTest {
     }
 
     @Test
+    fun legacyStationStaysSeparateInTheMapPillListAndClearDialog() {
+        val fixture = SyntheticDiscoveryFixture.snapshot()
+        val source = fixture.points.first().asScene(fixture.subjects.single())
+        val station = personalPlace("新宿駅", GeoPoint(35.6895, 139.7004))
+        val shots = List(10) { source.copy(point = source.point.copy(id = "901::frame-$it", name = "镜头 ${it + 1}")) }
+        val day = JournalDay("2040-01-10", start = station).add(shots)
+        val draft = day.draft("原有的一天")
+        val drafts = application.container.plannerDraftRepository
+        drafts.replace(draft)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitHome()
+            composeRule.onNodeWithText("当天路线 · 10 镜头 + 1 自选").assertIsDisplayed()
+            tapJournal(TestTags.TRIP_PILL)
+            composeRule.onNodeWithText("10 个镜头，另有 1 个自选地点").assertIsDisplayed()
+            composeRule.onNodeWithTag("trip_journal_menu").assertTextContains("更多操作")
+            tapJournal(TestTags.TRIP_CLEAR)
+            composeRule.onNodeWithText(TripCopy.clearBody(11, 1, true)).assertIsDisplayed()
+            composeRule.onNode(isDialog()).captureFrontendReview("route-clear-count", nativeWindow = true)
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithText(CommonCopy.CANCEL).performClick()
+            assertEquals(draft, drafts.state.value.draft)
+            val row = hasTestTag(TestTags.pointRow(station.id))
+            composeRule.onNodeWithTag(TestTags.SHEET_LIST).performScrollToNode(row)
+            composeRule.letButtonsSettle()
+            composeRule.onNode(hasContentDescription(CommonCopy.REMOVE) and hasAnyAncestor(row)).performClick()
+            composeRule.onNodeWithText("10 个镜头").assertIsDisplayed()
+            assertEquals(shots.map { it.id }, drafts.state.value.draft?.selectedPoints?.map { it.id })
+        }
+    }
+
+    @Test
+    fun savedDayPlanningDoesNotReplaceMapPicksOnEitherExit() {
+        val fixture = SyntheticDiscoveryFixture.snapshot()
+        val (first, second) = fixture.points.map { it.asScene(fixture.subjects.single()) }
+        val day = JournalDay("2040-01-10").add(listOf(first))
+        val trip = Journey("已存的一天", listOf(day))
+        val initial = Journal(journeys = listOf(trip))
+        val app = application.container
+        val picks = day.add(listOf(second)).draft("选点草稿").copy(
+            schedule = null, manualOrderPointIds = listOf(second.id, first.id),
+        )
+        app.plannerDraftRepository.replace(picks)
+        withJournal(initial) { scenario ->
+            repeat(2) { attempt ->
+                tapJournal("journal_plans")
+                revealJournalRow(hasText(trip.title))
+                composeRule.onNodeWithText(trip.title).performClick()
+                revealJournalRow(hasText("第 1 天 · ${day.date}"))
+                composeRule.onNodeWithText("第 1 天 · ${day.date}").performClick()
+                tapJournal("plan_day")
+                composeRule.waitUntil(10_000) { composeRule.onNodeWithTag(TestTags.PLANNER_SETTINGS).isDisplayed() }
+                assertEquals(day.id, app.routePreviewDrafts.state.value.draft?.schedule?.dayId)
+                assertEquals(picks, app.plannerDraftRepository.state.value.draft)
+                if (attempt == 0) Espresso.pressBack() else tapJournal(TestTags.SHEET_CLOSE)
+                awaitHome()
+                composeRule.waitUntil(10_000) { app.routePreviewDrafts.state.value.draft == null }
+                scenario.recreate()
+                composeRule.onNodeWithText(TripCopy.pill(2)).assertIsDisplayed()
+                assertEquals(picks, app.plannerDraftRepository.state.value.draft)
+                assertEquals(initial, app.journal.state.value)
+            }
+        }
+    }
+
+    @Test
     fun tripHeaderOpensDayPlanningAndOfflinePreparationWithCurrentSelection() {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitHome()
@@ -316,9 +385,17 @@ class AppShellInstrumentedTest {
                 composeRule.onAllNodesWithTag("suggest_check").fetchSemanticsNodes().isNotEmpty()
             }
             assertTrue(store.state.value.journeys.isEmpty())
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithText("修改偏好").performScrollTo().performClick()
+            revealJournalRow(hasTestTag("suggest_preview"))
+            assertTrue(store.state.value.journeys.isEmpty())
+            tapJournal("suggest_preview")
+            composeRule.waitUntil(15_000) { composeRule.onNodeWithTag("suggest_apply").isDisplayed() }
             scenario.recreate()
-            composeRule.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("suggest_apply"))
-            tapJournal("suggest_apply")
+            composeRule.onNodeWithTag("suggest_apply").assertIsDisplayed()
+            composeRule.onNodeWithTag("suggest_balance").assertIsDisplayed()
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithTag("suggest_apply").assertIsEnabled().performTouchInput { doubleClick() }
             composeRule.waitUntil(10_000) { store.state.value.journeys.isNotEmpty() }
             val day = store.state.value.journeys.single().days.single()
             assertTrue(day.next.any { it.scene.id == favorite.id })
@@ -847,6 +924,117 @@ class AppShellInstrumentedTest {
             revealJournalRow(hasText(site.name))
             composeRule.onNodeWithText(site.name).performClick()
             composeRule.onNodeWithText("Light after rain").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun unfinishedJournalOffersContinueSaveAndDiscardOnlyWhenChanged() {
+        val store = application.container.journal
+        val text = "下雨了，在车站等一会儿。"
+        fun answer(label: String) {
+            composeRule.waitUntil(5_000) { composeRule.onNodeWithText(label).isDisplayed() }
+            composeRule.letButtonsSettle()
+            composeRule.onNodeWithText(label).performClick()
+        }
+        withJournal(Journal()) { scenario ->
+            tapJournal("journal_record")
+            composeRule.onNodeWithTag("journal_body").assertIsDisplayed()
+            closeKeyboardInDialog()
+            pressBackInDialog()
+            composeRule.waitUntil(5_000) { composeRule.onNodeWithTag("journal_record").isDisplayed() }
+            composeRule.onNodeWithText("继续编辑").assertDoesNotExist()
+            tapJournal("journal_record")
+            composeRule.onNodeWithTag("journal_body").performTextReplacement(text)
+            closeKeyboardInDialog()
+            tapJournal(TestTags.SHEET_CLOSE)
+            answer("继续编辑")
+            composeRule.onNodeWithTag("journal_body").assertTextContains(text)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("继续编辑").fetchSemanticsNodes().isEmpty() }
+            closeKeyboardInDialog()
+            pressBackInDialog()
+            answer("保存")
+            composeRule.waitUntil(10_000) { store.state.value.notes.singleOrNull()?.note == text }
+            scenario.recreate()
+            composeRule.onNodeWithTag("journal_latest_note").assertIsDisplayed()
+            tapJournal("journal_record")
+            composeRule.onNodeWithTag("journal_body").performTextReplacement("不保存这一段")
+            closeKeyboardInDialog()
+            pressBackInDialog()
+            answer("放弃")
+            composeRule.onNodeWithTag("journal_latest_note").assertIsDisplayed()
+            assertEquals(text, store.state.value.notes.single().note)
+        }
+    }
+
+    @Test
+    fun failedPhotoSaveKeepsTheAttachmentAndTextForRetry() {
+        val store = application.container.journal
+        val text = "留给下一次的记录"
+        val file = java.io.File.createTempFile("unreadable-frame", ".jpg", application.cacheDir)
+        try {
+            file.writeText("unreadable")
+            withJournal(Journal()) { scenario ->
+                tapJournal("journal_record")
+                composeRule.onNodeWithTag("journal_body").performTextReplacement(text)
+                closeKeyboardInDialog()
+                scenario.onActivity {
+                    val note = ViewModelProvider(it)[BookPages::class.java].stack.last() as Page.Note
+                    note.attachment.replace(file)
+                }
+                tapJournal(TestTags.SHEET_CLOSE)
+                composeRule.letButtonsSettle()
+                composeRule.onNodeWithText("保存").performClick()
+                composeRule.waitUntil(10_000) { composeRule.onNodeWithText("未能保存", substring = true).isDisplayed() }
+                assertTrue(store.state.value.notes.isEmpty())
+                assertTrue(file.exists())
+                scenario.recreate()
+                composeRule.onNodeWithTag("journal_body").assertTextContains(text)
+                revealJournalRow(hasText("移除配图"))
+                composeRule.onNodeWithText("移除配图").performClick()
+                assertFalse(file.exists())
+                tapJournal("journal_save")
+                composeRule.waitUntil(10_000) { store.state.value.notes.singleOrNull()?.note == text }
+                assertNull(store.state.value.notes.single().photo)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun tabSwitchesKeepMapSearchSeparateFromEpisodeSearch() {
+        val fixture = SyntheticDiscoveryFixture.snapshot()
+        val (first, last) = fixture.points.map { it.asScene(fixture.subjects.single()) }
+        val initial = Journal(favorites = listOf(Favorite(first), Favorite(last)),
+            visits = listOf(Visit(last, Shooting.SHOT, 1L)))
+        withJournal(initial) {
+            tapJournal("home_map")
+            awaitHome()
+            search("Synthetic")
+            tapJournal("home_favorites")
+            composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertDoesNotExist()
+            for (query in listOf("EP02", "02", "2")) {
+                revealJournalRow(hasContentDescription("搜索收藏"))
+                composeRule.onNodeWithContentDescription("搜索收藏").performClick().performTextReplacement(query)
+                // The first result and its status must be readable without hiding the IME or scrolling.
+                composeRule.waitUntil(5_000) {
+                    composeRule.onNodeWithText(last.name).isDisplayed() &&
+                        composeRule.onNodeWithText("想去 · 已拍", substring = true).isDisplayed()
+                }
+                Espresso.closeSoftKeyboard()
+                composeRule.waitUntil(5_000) { composeRule.onNodeWithTag("favorites_select").isDisplayed() }
+                revealJournalRow(hasText(last.name))
+                composeRule.onNodeWithText(last.name).assertIsDisplayed()
+                composeRule.onNodeWithText("想去 · 已拍", substring = true).assertIsDisplayed()
+                composeRule.onNodeWithText(first.name).assertDoesNotExist()
+            }
+            for (tab in listOf("journal_plans", "home_journal")) {
+                tapJournal(tab)
+                composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertDoesNotExist()
+            }
+            tapJournal("home_map")
+            composeRule.onNodeWithTag(TestTags.SEARCH_FIELD).assertTextContains("Synthetic")
+            assertEquals(initial, application.container.journal.state.value)
         }
     }
 
