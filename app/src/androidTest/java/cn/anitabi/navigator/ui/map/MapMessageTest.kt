@@ -27,6 +27,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import cn.anitabi.navigator.security.AppAppearance
 import cn.anitabi.navigator.ui.assertIsWhole
 import cn.anitabi.navigator.ui.captureFrontendReview
