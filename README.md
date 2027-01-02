@@ -2,11 +2,9 @@
 
 在地图上找动画取景地，把几部作品串成一趟行程。跟着导航走到现场，把动画截图叠在取景框里，拍下同一个角度的风景。
 
-**[下载 APK（v0.6.19）](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.19.apk)** · [GitHub 下载](https://github.com/realMisakaMikoto/junrei_navi/releases) · [巡礼短片](https://afunnypersonlol0.site/junrei_navi/#film)
+**[下载 APK（v0.6.20）](https://afunnypersonlol0.site/junrei_navi/updates/anitabi-v0.6.20.apk)** · [GitHub 下载](https://github.com/realMisakaMikoto/junrei_navi/releases) · [巡礼短片](https://afunnypersonlol0.site/junrei_navi/#film)
 
-免费无广告，无需注册。需要 Android 8.0 及以上版本和 OpenGL ES 3.0。
-
-> [v0.6.20（待发布）](docs/RELEASE_NOTES_v0.6.20.md) 保留选点草稿，改进地图选点、行程规划、手记和导航。
+免费无广告，无需注册。需要 Android 8.0 及以上版本。设备不支持 OpenGL ES 3.0 时会自动使用兼容地图。
 
 ## 📸 界面一览
 
