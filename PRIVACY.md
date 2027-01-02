@@ -1,8 +1,8 @@
 # 巡礼手帳隐私说明
 
-最后更新于 2027-01-01
+最后更新于 2027-01-02
 
-本说明适用于 v0.6.18。旧版本请参阅对应版本的说明，例如 [v0.6.17 隐私说明](https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.17/PRIVACY.md)。
+本说明适用于 v0.6.19。旧版本请参阅对应版本的说明，例如 [v0.6.18 隐私说明](https://github.com/realMisakaMikoto/junrei_navi/blob/v0.6.18/PRIVACY.md)。
 
 ## 本机保存的数据
 

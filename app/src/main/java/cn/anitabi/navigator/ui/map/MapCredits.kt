@@ -6,23 +6,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.anitabi.navigator.R
 import cn.anitabi.navigator.core.model.GeoPoint
+import cn.anitabi.navigator.ui.design.LocalAppColors
+import cn.anitabi.navigator.ui.design.Size
+import cn.anitabi.navigator.ui.design.Space
 import cn.anitabi.navigator.ui.settings.MapSources
 import cn.anitabi.navigator.ui.settings.PlaceSources
 
@@ -43,23 +47,32 @@ internal fun MapCredits(
     modifier: Modifier = Modifier,
     customCredit: String? = null,
 ) {
-    val logoHeight = with(LocalDensity.current) { maxOf(18.dp, 30.toDp()) }
+    val colors = LocalAppColors.current
+    val shape = MaterialTheme.shapes.extraSmall
+    val label = MaterialTheme.typography.labelSmall
     Row(
-        modifier.padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color.White)
+        // Reserve the full touch target above map controls, but paint only the compact label.
+        modifier.padding(horizontal = Space.xs).clip(shape)
             .clickable(role = Role.Button, onClickLabel = "查看地图来源", onClick = onOpen)
-            .testTag("map-credits").padding(horizontal = 6.dp, vertical = 3.dp),
+            .testTag("map-credits").heightIn(min = Size.touch)
+            .padding(vertical = Space.xxs).wrapContentHeight()
+            .background(colors.surface.copy(alpha = .92f), shape)
+            .padding(horizontal = Space.xs, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (mapbox && customCredit == null) {
-            Image(painterResource(R.drawable.mapbox_logo_black), contentDescription = "Mapbox",
+            val logo = if (colors.isDark) R.drawable.mapbox_logo_white else R.drawable.mapbox_logo_black
+            val logoHeight = with(LocalDensity.current) { maxOf(12.dp, 30.toDp()) }
+            Image(painterResource(logo), contentDescription = "Mapbox",
                 modifier = Modifier.height(logoHeight).width(logoHeight * (800f / 180f)))
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.xs))
         }
         val text = when {
             customCredit != null -> customCredit
-            mapbox -> "© Mapbox · © OpenStreetMap\n改进地图"
+            mapbox -> "© Mapbox · 改进地图\n© OpenStreetMap"
             else -> "OpenFreeMap · © OpenMapTiles\n© OpenStreetMap"
         }
-        Text(text, style = MaterialTheme.typography.labelSmall, color = Color(0xff20272b))
+        val style = if (customCredit == null) label.copy(fontSize = 10.sp, lineHeight = 12.sp) else label
+        Text(text, style = style, color = colors.ink)
     }
 }

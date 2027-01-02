@@ -6,6 +6,8 @@
 
 免费无广告，无需注册。需要 Android 8.0 及以上版本和 OpenGL ES 3.0。
 
+> [v0.6.19（待发布）](docs/RELEASE_NOTES_v0.6.19.md) 优化界面
+
 ## 📸 界面一览
 
 <p align="center">
