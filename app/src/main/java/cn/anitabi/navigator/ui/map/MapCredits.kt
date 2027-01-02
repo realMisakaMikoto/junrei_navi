@@ -3,8 +3,8 @@ package cn.anitabi.navigator.ui.map
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -50,7 +50,7 @@ internal fun MapCredits(
     val colors = LocalAppColors.current
     val shape = MaterialTheme.shapes.extraSmall
     val label = MaterialTheme.typography.labelSmall
-    Row(
+    FlowRow(
         // Reserve the full touch target above map controls, but paint only the compact label.
         modifier.padding(horizontal = Space.xs).clip(shape)
             .clickable(role = Role.Button, onClickLabel = "查看地图来源", onClick = onOpen)
@@ -58,14 +58,15 @@ internal fun MapCredits(
             .padding(vertical = Space.xxs).wrapContentHeight()
             .background(colors.surface.copy(alpha = .92f), shape)
             .padding(horizontal = Space.xs, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        // On a narrow screen give enlarged text a full line below the logo.
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (mapbox && customCredit == null) {
             val logo = if (colors.isDark) R.drawable.mapbox_logo_white else R.drawable.mapbox_logo_black
             val logoHeight = with(LocalDensity.current) { maxOf(12.dp, 30.toDp()) }
             Image(painterResource(logo), contentDescription = "Mapbox",
                 modifier = Modifier.height(logoHeight).width(logoHeight * (800f / 180f)))
-            Spacer(Modifier.width(Space.xs))
         }
         val text = when {
             customCredit != null -> customCredit

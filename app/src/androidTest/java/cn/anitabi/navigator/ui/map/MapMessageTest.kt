@@ -92,9 +92,20 @@ class MapMessageTest {
         }
         fun checkSources(text: String) {
             val words = composeRule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
-            assertTrue(!words.assertIsWhole().textLayout().hasVisualOverflow)
+            val layout = words.assertIsWhole().textLayout()
+            // The semantics paragraph can span the whole constraint. Check the actual lines.
+            assertTrue(!layout.didOverflowHeight)
+            assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                val right = layout.getLineRight(line)
+                assertTrue("$text line $line ends at $right in ${layout.size}",
+                    layout.getLineLeft(line) >= 0f && right <= layout.size.width)
+            }
         }
         checkSources("© Mapbox · 改进地图\n© OpenStreetMap")
+        val logo = composeRule.onNodeWithContentDescription("Mapbox", useUnmergedTree = true)
+        val label = composeRule.onNodeWithText("© Mapbox", substring = true, useUnmergedTree = true)
+        assertTrue(logo.getUnclippedBoundsInRoot().bottom <= label.getUnclippedBoundsInRoot().top)
         composeRule.runOnIdle { online = false }
         composeRule.onNodeWithContentDescription("Mapbox", useUnmergedTree = true).assertDoesNotExist()
         checkSources("OpenFreeMap · © OpenMapTiles\n© OpenStreetMap")
