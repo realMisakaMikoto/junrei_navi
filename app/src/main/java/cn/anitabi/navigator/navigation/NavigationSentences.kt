@@ -51,6 +51,7 @@ private fun silent(shown: String) = NavigationSentence(shown, spoken = null)
 private fun news(text: String) = NavigationSentence(text, isNews = true)
 
 private fun roadSentence(plan: TourPlan, update: NavigationUpdate): NavigationSentence {
+    if (update.confirmingPosition) return silent("正在确认位置")
     val way = plan.wayFrom(update.progress.legIndex)
     val guidance = update.guidance
     // A route knows no more of the place than that it is the destination.

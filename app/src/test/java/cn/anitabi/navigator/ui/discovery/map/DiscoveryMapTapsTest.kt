@@ -39,11 +39,11 @@ class DiscoveryMapTapsTest {
         assertEquals(listOf("1::a"), opened)
     }
 
-    @Test fun placesThatNoZoomTellsApartAreOfferedTogether() {
+    @Test fun overlappingPinsAreOfferedTogetherEvenBeforeMaximumZoom() {
         // A pixel and a half apart at the closest zoom, far less than one before.
         val places = draw("1::a" to spot, "1::b" to GeoPoint(35.0, 139.000001))
         tapMark("1::a", places)
-        assertEquals("Zooming in still tells them apart", listOf("1::a"), opened)
+        assertEquals(setOf("1::a", "1::b"), (opened.single() as List<*>).toSet())
         opened.clear()
         map.view = map.view.copy(zoom = map.maxZoom)
         tapMark("1::a", places)

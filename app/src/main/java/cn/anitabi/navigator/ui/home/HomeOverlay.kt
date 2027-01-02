@@ -138,7 +138,7 @@ private fun Pills(ui: HomeUi, actions: HomeActions, free: Dp, modifier: Modifier
                 room.testTag(TestTags.SCOPE_PILL).onGloballyPositioned(areas.reserve(TestTags.SCOPE_PILL)))
         }
         CountPill(places, isTripShown) { shown ->
-            TripPill(TripCopy.pill(shown), actions.onOpenTrip,
+            TripPill(TripCopy.pill(shown, ui.selection.personalCount, ui.selection.linkedRoute), actions.onOpenTrip,
                 room.testTag(TestTags.TRIP_PILL).onGloballyPositioned(areas.reserve(TestTags.TRIP_PILL)))
         }
     }

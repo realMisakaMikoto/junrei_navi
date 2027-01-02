@@ -98,7 +98,8 @@ internal fun BoxScope.ScenePictures(
     val density = LocalDensity.current.density
     val frontFirst = remember(view, controls, failed, density) {
         val exposed = if (failed.isEmpty()) view.exposed else
-            exposedPictures(view.pictures.filterNot { it.place.imageUrl in failed }, density)
+            streetPictures(view.pictures.filterNot { it.place.imageUrl in failed }, density, null,
+                view.exposed.mapTo(hashSetOf()) { it.place.id })
         exposed.filterNot { picture -> controls.any(picture.bounds::intersects) }
     }
     // Physical taps come from MapLibre after gesture recognition. A swipe or pinch starting on

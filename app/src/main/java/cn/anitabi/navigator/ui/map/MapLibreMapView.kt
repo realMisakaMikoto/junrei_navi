@@ -80,6 +80,7 @@ internal fun MapLibreMapView(
     coveredNames: List<android.graphics.RectF> = emptyList(),
     creditObstacles: List<ScreenRect> = emptyList(),
     creditArea: MapControlAreas? = null,
+    markers: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val trace = LocalDiscoveryTrace.current
@@ -119,14 +120,19 @@ internal fun MapLibreMapView(
     var styleShown by remember(mapView) { mutableStateOf(false) }
     var mapbox by remember(mapView) { mutableStateOf(false) }
     val localStyle = LocalMapStyleJson.current
+    val labels = remember(mapView) { arrayOfNulls<StreetNames>(1) }
     val mapAlpha by animateFloatAsState(if (styleShown && isPlaced) 1f else 0f, Motion.screen(), label = "map")
 
     Box(
         modifier
             .background(LocalAppColors.current.surfaceMuted)
+            .onFingers(onTouch = { down -> labels[0]?.onTouch(down) })
             .onSizeChanged { size -> currentOnSize.value(size.width, size.height) },
     ) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = mapAlpha })
+        if (styleShown && isPlaced) markers() else MapMessage(messagePadding) {
+            Text(MapCopy.LOADING, style = MaterialTheme.typography.bodyLarge, color = LocalAppColors.current.ink)
+        }
         if (styleShown && isPlaced && localStyle == null) {
             MapCreditStrip(mapbox, messagePadding, creditObstacles, creditArea) { sources.isOpen = true }
         }
@@ -139,7 +145,6 @@ internal fun MapLibreMapView(
     }
     // A map without a style has no tiles to give back.
     if (styleShown) ReleaseMapMemory(mapView)
-    val labels = remember(mapView) { arrayOfNulls<StreetNames>(1) }
     val covered = rememberUpdatedState(coveredNames)
     androidx.compose.runtime.SideEffect { labels[0]?.blocked = coveredNames }
     val steps = remember(mapView) { MapViewSteps(mapView) }

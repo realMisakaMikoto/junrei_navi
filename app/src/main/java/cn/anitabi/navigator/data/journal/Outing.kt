@@ -22,6 +22,8 @@ internal data class OutingRequest(
     val area: String = "",
     val interest: Interest = Interest.BALANCED,
     val includeMore: Boolean = true,
+    /** Only unscheduled map picks can be fitted into the budget. Never drop a stop from an existing day. */
+    val fromDraft: Boolean = false,
 ) {
     val budget: Int get() {
         val back = day.returnBy?.let { LocalTime.parse(it) } ?: return available
@@ -119,7 +121,14 @@ internal fun suggest(
     sameRegion: (GeoPoint) -> Boolean = { true },
     cancel: () -> Unit = {},
 ): Suggestion {
-    val day = request.day
+    val source = request.day
+    val day = if (!request.fromDraft) source else source.copy(stops = source.stops.mapNotNull { stop ->
+        when {
+            stop.status != StopStatus.PLANNED -> stop
+            stop.required -> stop.copy(minutes = request.minutes)
+            else -> null
+        }
+    })
     val origin = requireNotNull(day.start).point.coordinate
     require(request.available in 1..1440 && request.minutes in 1..999)
     val existing = day.allSites.mapTo(hashSetOf()) { it.id }
@@ -131,9 +140,9 @@ internal fun suggest(
     val query = placeKey(request.area)
     val sameArea = areas.values.distinct().filter { query in placeKey(it) }.toSet()
     val matches = mutableListOf<Option>()
-    val originWork = day.next.mapNotNull { it.scene.work?.subjectId }.toSet()
+    val originWork = source.next.mapNotNull { it.scene.work?.subjectId }.toSet()
     val distances = hashMapOf<String, Double>()
-    fun consider(scene: Scene, distance: Double) {
+    fun consider(scene: Scene, distance: Double, draft: DayStop? = null) {
         if (!scene.isScene || !existing.add(scene.id)) return
         val work = scene.work?.subjectId
         val inSeries = work in request.works
@@ -143,6 +152,10 @@ internal fun suggest(
         if (request.interest == Interest.NEW && status != null) return
         val reasons = mutableListOf<String>()
         var score = 0
+        if (draft != null) {
+            reasons.add("选点草稿")
+            score += 200
+        }
         if (inSeries || work in originWork) {
             reasons.add(if (inSeries) "偏好作品" else "同一作品")
             score += 26
@@ -162,10 +175,11 @@ internal fun suggest(
         if (reasons.isEmpty()) reasons.add(if (query.isNotEmpty()) "指定片区" else if (status != null) "附近已访" else "附近未访")
         if (scene.point.imageUrl != null) score += 3
         distances[scene.id] = distance
-        matches += Option(DayStop(scene, request.minutes, required = false), reasons.joinToString(" · "), score)
+        val stop = draft?.copy(minutes = request.minutes) ?: DayStop(scene, request.minutes, required = false)
+        matches += Option(stop, reasons.joinToString(" · "), score)
     }
     val selected = day.next.map { Option(it, if (it.required) "必去" else "原有安排", 200) }.toMutableList()
-    if (!request.includeMore) return Suggestion(request, selected, emptyList())
+    if (!request.includeMore && !request.fromDraft) return Suggestion(request, selected, emptyList())
     val reach = when (day.mode) {
         TravelMode.WALK -> 56
         TravelMode.BIKE -> 168
@@ -173,17 +187,26 @@ internal fun suggest(
         else -> 272
     } * request.budget
     fun distance(point: GeoPoint) = TourOptimizer.haversineMeters(origin, point)
-    val saved = journal.favorites.map { it.scene } + history.map { it.scene }
-    snapshot.resolveScenes(saved).forEach { scene ->
-        val meters = distance(scene.point.coordinate)
-        if (meters <= reach) consider(scene, meters)
+    if (request.fromDraft) source.next.forEach { stop ->
+        cancel()
+        if (!stop.required) {
+            val meters = distance(stop.scene.point.coordinate)
+            if (meters <= reach) consider(stop.scene, meters, stop)
+        }
     }
-    snapshot?.points?.forEachIndexed { i, point ->
-        if (i % 256 == 0) cancel()
-        if (point.id in existing || point.loadedName == null || !point.detailsLoaded ||
-            request.works.isNotEmpty() && point.subjectId !in request.works) return@forEachIndexed
-        val meters = distance(point.coordinate)
-        if (meters <= reach) consider(point.asScene(workMap[point.subjectId]), meters)
+    if (request.includeMore) {
+        val saved = journal.favorites.map { it.scene } + history.map { it.scene }
+        snapshot.resolveScenes(saved).forEach { scene ->
+            val meters = distance(scene.point.coordinate)
+            if (meters <= reach) consider(scene, meters)
+        }
+        snapshot?.points?.forEachIndexed { i, point ->
+            if (i % 256 == 0) cancel()
+            if (point.id in existing || point.loadedName == null || !point.detailsLoaded ||
+                request.works.isNotEmpty() && point.subjectId !in request.works) return@forEachIndexed
+            val meters = distance(point.coordinate)
+            if (meters <= reach) consider(point.asScene(workMap[point.subjectId]), meters)
+        }
     }
     val ranked = matches.sortedWith(compareByDescending<Option> {
         it.score - distances.getValue(it.stop.scene.id) / if (day.mode == TravelMode.WALK) 130.0 else 600.0

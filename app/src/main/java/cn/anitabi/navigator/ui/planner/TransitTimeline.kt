@@ -35,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.endpoints
+import cn.anitabi.navigator.ui.design.TimelineEnd
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.TransitCopy
@@ -69,7 +71,9 @@ private val VEHICLE_ICON = 18.dp
 internal fun TransitJourneySummary(plan: TourPlan, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
-        Text(plan.timesTitle(), color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
+        val arrival = if (plan.schedule?.returnPointId != null) "回站" else "到达末站"
+        val range = if (plan.departureTime != null && plan.arrivalTime != null) " · 出发 → $arrival" else ""
+        Text(plan.timesTitle() + range, color = c.inkMuted, style = MaterialTheme.typography.bodyMedium)
         Text(
             plan.times(rememberNow()).line() ?: TransitCopy.WHOLE_TRIP,
             color = c.ink,
@@ -91,7 +95,7 @@ internal fun TransitBreakdown(plan: TourPlan) {
             horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            SummaryValue(TransitCopy.count(plan.orderedPoints.size), TransitCopy.STOPS, Modifier.weight(1f))
+            SummaryValue(TransitCopy.count(plan.schedule.endpoints().numbers(plan.orderedPoints).count { it != null }), TransitCopy.STOPS, Modifier.weight(1f))
             SummaryValue(TransitCopy.rides(rides.size), TransitCopy.RIDES, Modifier.weight(1f))
             plan.walkInWords()?.let { SummaryValue(it, TransitCopy.WALK, Modifier.weight(1f)) }
         }
@@ -167,11 +171,17 @@ internal fun TransitJourneyTimeline(
     val now = rememberNow()
     val paints = rememberPaints(plan)
     val starts = remember(plan, sections) { plan.estimatedStarts(sections) }
+    val ends = plan.schedule.endpoints()
+    val numbers = ends.numbers(plan.orderedPoints, firstNumber)
+    val start = plan.orderedPoints.firstOrNull { it.id == ends.origin && it.id != sections.firstOrNull()?.destinationPointId }
+    val origin = manualOrigin ?: start?.name
     Column(modifier.fillMaxWidth()) {
         if (starts.any { it != null }) MutedLine(TransitCopy.ESTIMATED, Modifier.padding(bottom = Space.s))
+        if (origin != null) TimelineEnd("起点 · $origin", isStart = true)
         sections.forEachIndexed { index, section ->
             val rows = remember(plan, section) { section.rows(plan) }
-            SectionHead(section, plan, number = firstNumber + plan.placeOf(section), isFirst = index == 0, isLast = rows.isEmpty())
+            SectionHead(section, plan, number = numbers.getOrNull(plan.placeOf(section)),
+                isFirst = index == 0 && origin == null, isLast = rows.isEmpty())
             SectionWay(section, rows, plan, paints, now, begins = starts[index], isLast = index == sections.lastIndex,
                 manualOrigin = manualOrigin.takeIf { index == 0 })
         }
@@ -179,12 +189,17 @@ internal fun TransitJourneyTimeline(
 }
 
 @Composable
-private fun SectionHead(section: TransitJourneySection, plan: TourPlan, number: Int, isFirst: Boolean, isLast: Boolean) {
+private fun SectionHead(section: TransitJourneySection, plan: TourPlan, number: Int?, isFirst: Boolean, isLast: Boolean) {
     val c = LocalAppColors.current
     TimelineRow(number = number, mark = StopMark.NEXT, first = isFirst, last = isLast) {
         Column(Modifier.weight(1f).padding(vertical = Space.s)) {
             Text(
-                section.title(plan),
+                when (section.destinationPointId) {
+                    null -> section.title(plan)
+                    plan.schedule?.returnPointId -> "返程 · ${section.endName(plan)}"
+                    plan.schedule.endpoints().origin -> "起点 · ${section.endName(plan)}"
+                    else -> section.title(plan)
+                },
                 color = c.ink,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,

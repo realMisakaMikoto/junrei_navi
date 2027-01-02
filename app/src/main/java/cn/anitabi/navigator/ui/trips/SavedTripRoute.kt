@@ -62,9 +62,7 @@ internal class SavedTripActions(
  * unfinished trip continues where it stopped, one not started is planned again in the same
  * order, and the places of one that is over can be walked again as a new trip. Routes are never
  * stored: only while the app still has one in memory is it drawn, and can the trip begin at once.
- * Planning takes the place of the places chosen at home, so while that would lose some of them
- * ([placesAtStake]) the user is asked first. [refusal] says why going on did not start,
- * [planFailure] why planning did not.
+ * Replanning uses a separate preview. [refusal] says why starting failed, [planFailure] why planning failed.
  * [map] draws the route map; tests pass an empty box so no map is created.
  */
 @Composable
@@ -73,7 +71,6 @@ internal fun SavedTripRoute(
     tourId: String,
     actions: SavedTripActions,
     runningTourId: String? = null,
-    placesAtStake: (SavedTour) -> Int = { 0 },
     refusal: String? = null,
     planFailure: String? = null,
     map: @Composable BoxScope.(RouteMapContent?, PaddingValues) -> Unit = { content, padding ->
@@ -86,7 +83,6 @@ internal fun SavedTripRoute(
     var isDeleteFailed by remember(tourId) { mutableStateOf(false) }
     // In large text a turned phone has the buttons in another part of the card, which does not know what they had asked.
     var isAskingToDelete by rememberSaveable(tourId) { mutableStateOf(false) }
-    var isAskingToReplace by rememberSaveable(tourId) { mutableStateOf(false) }
     val content = remember(tour) { tour?.let { tripMapContent(it.plan, it.storedTour.completedPointIds) } }
 
     SavedTripCard(
@@ -106,10 +102,7 @@ internal fun SavedTripRoute(
         },
         buttons = tour?.let {
             {
-                SavedTripFooter(
-                    it, runningTourId, placesAtStake(it), refusal, planFailure, actions,
-                    isAsking = isAskingToReplace, onAsk = { isAsking -> isAskingToReplace = isAsking },
-                )
+                SavedTripFooter(it, runningTourId, refusal, planFailure, actions)
             }
         },
         body = {

@@ -159,8 +159,4 @@ object SavedTripCopy {
     const val DELETE_TITLE = "删除这个行程？"
     const val DELETE_BODY = "删掉就找不回来了"
     const val DELETE_FAILED = "没删掉，请再试一次"
-    const val REPLACE_TITLE = "换掉现在选的地点？"
-    const val REPLACE = "换掉"
-
-    fun replaceBody(n: Int) = "行程里的 $n 个地点还没生成过路线，会换成这个行程的地点"
 }

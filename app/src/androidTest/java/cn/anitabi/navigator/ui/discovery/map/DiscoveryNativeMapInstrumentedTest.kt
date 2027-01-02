@@ -3,7 +3,6 @@ package cn.anitabi.navigator.ui.discovery.map
 import android.graphics.Bitmap
 import android.animation.ValueAnimator
 import android.graphics.Color
-import android.graphics.PointF
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +18,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -153,7 +154,7 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         assertEquals(harness.viewportToken, receivedToken.get())
         assertEquals(1L, accepted.itemCount)
         assertTrue("Ready input timing must retain the existing debounce", requireNotNull(accepted.durationNanos) >= 300_000_000L)
-        assertTrue("Index preparation must precede ready input", accepted.offsetNanos - accepted.durationNanos!! >= indexReady.offsetNanos)
+        assertTrue("Index preparation must precede ready input", accepted.offsetNanos - accepted.durationNanos >= indexReady.offsetNanos)
         val beforeRejection = composeRule.runOnIdle {
             val lastSequence = trace.snapshot().events.last().sequence
             harness.viewportCalculated = { token, _ -> receivedToken.set(token); false }
@@ -229,7 +230,8 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
         val project = projection(harness, view)
         val sdk = sdkOf(harness, view)
         val anchor = composeRule.runOnIdle { project() }
-        awaitColor(harness, view, anchor, POINT_COLOR, "stacked-dots")
+        val badge = hasContentDescription("3 个镜头")
+        composeRule.waitUntil(5_000) { composeRule.onNode(badge).isDisplayed() }
         val camera = composeRule.runOnIdle { sdk.cameraPosition }
         fun tapListsEveryMember() {
             composeRule.runOnIdle { overlaps.clear() }
@@ -242,12 +244,10 @@ class DiscoveryNativeMapInstrumentedTest : DiscoveryNativeMapFixture() {
             }
         }
         tapListsEveryMember()
-        // Picked, one of them has a highlight that covers all the dots and takes the tap instead.
+        // Selecting one member changes the count's state without hiding the other candidates.
         composeRule.runOnIdle { harness.selected = setOf(source.id) }
         composeRule.waitUntil(10_000) {
-            composeRule.runOnIdle {
-                sdk.queryRenderedFeatures(PointF(anchor.x, anchor.y), MapLibreDiscoveryMapAdapter.MARKER_LAYER).isNotEmpty()
-            }
+            composeRule.onNode(badge and hasStateDescription("含已选镜头")).isDisplayed()
         }
         tapListsEveryMember()
         composeRule.runOnIdle {

@@ -37,7 +37,8 @@ class ChosenPlacesTest {
     private val dispatcher = StandardTestDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val work = Anime(1, "Synthetic")
-    private val drafts by lazy { PlannerDraftRepository(MemoryDraftStorage(), scope) }
+    private val storage = MemoryDraftStorage()
+    private val drafts by lazy { PlannerDraftRepository(storage, scope) }
     private val search by lazy { searchFor(drafts) }
 
     @Before
@@ -162,6 +163,45 @@ class ChosenPlacesTest {
         choose("a")
         assertEquals(0, search.undoWork(1))
         assertEquals(3, draft.selectedPoints.size)
+    }
+
+    @Test
+    fun `area then work then two undos preserve the original shot across a restart`() = runTest(dispatcher) {
+        choose("1")
+        val all = (1..114).map { work to PilgrimagePoint("$it", "Shot $it", GeoPoint(10.0, 20.0)) }
+        val original = draft.selectedPoints.single()
+        search.addSelections(all.take(14))
+        advanceUntilIdle()
+        assertEquals(14, draft.selectedPoints.size)
+        search.addSelections(all)
+        advanceUntilIdle()
+        assertEquals(114, draft.selectedPoints.size)
+        assertEquals(listOf(13, 100), draft.addedBatches.getValue(1L).map { it.size })
+        assertEquals(true, drafts.flush())
+        val restoredDrafts = PlannerDraftRepository(storage, scope)
+        val restored = searchFor(restoredDrafts)
+        advanceUntilIdle()
+        assertEquals(100, restored.undoWork(1))
+        advanceUntilIdle()
+        assertEquals(14, restored.state.value.selectedPointIds.size)
+        assertEquals(13, restored.undoWork(1))
+        advanceUntilIdle()
+        assertEquals(listOf(original), restoredDrafts.state.value.draft?.selectedPoints)
+        assertEquals(0, restored.undoWork(1))
+    }
+
+    @Test
+    fun `retoggling a shot in an earlier batch protects it from both undo actions`() = runTest(dispatcher) {
+        val all = (1..4).map { work to PilgrimagePoint("$it", "Shot $it", GeoPoint(10.0, 20.0)) }
+        search.addSelections(all.take(2))
+        search.addSelections(all)
+        advanceUntilIdle()
+        takeOut("1")
+        choose("1")
+        assertEquals(2, search.undoWork(1))
+        assertEquals(1, search.undoWork(1))
+        advanceUntilIdle()
+        assertEquals(setOf("1::1"), search.state.value.selectedPointIds)
     }
 
     private val draft: PlannerDraft get() = requireNotNull(drafts.state.value.draft)

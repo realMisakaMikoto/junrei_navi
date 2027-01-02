@@ -53,8 +53,8 @@ internal fun Book.suggestOuting(day: JournalDay? = null, work: Long? = null, ori
     val now = java.time.ZonedDateTime.now(zone)
     val departure = maxOf(LocalTime.of(9, 0), now.toLocalTime().withSecond(0).withNano(0))
     val base = day ?: JournalDay(now.toLocalDate().toString(), startsAt = departure.toString(), zone = zone.id,
-        start = origin).add(seeds)
-    open(Page.Suggest(day, OutingRequest(base, works = setOfNotNull(work))))
+        start = origin, stops = seeds.filterNot { it.id == origin?.id }.map { DayStop(it, required = false) })
+    open(Page.Suggest(day, OutingRequest(base, works = setOfNotNull(work), fromDraft = seeds.isNotEmpty())))
 }
 
 @Composable
@@ -172,10 +172,12 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
     }) {
         item {
             Notice("先预览，确认后再保存。出发地不会分享给同行。")
+            if (request.fromDraft) Notice("优先从草稿的 ${day.next.size} 个镜头中按时间挑选。草稿会保留，可在下方标记必去。")
             val address = base?.let { listOfNotNull(areas?.label(it) ?: it.numbers(), day.zone).joinToString(" · ") }
-            PlanLink(day.start?.name ?: PlannerCopy.START_CURRENT, address ?: "搜索地点、地址或地图落针",
+            val origin = day.start?.name ?: if (base == null && !ui.locating) "手选起点" else PlannerCopy.START_CURRENT
+            PlanLink(origin, address ?: "搜索地点、地址或地图落针",
                 Icons.Rounded.Place, { choosing = Placement.START }, Modifier.testTag("suggest_start"), featured = true)
-            if (base == null) Notice(if (ui.locating) "正在定位…" else "未获取到位置，请重新定位或手动选择出发地。")
+            if (base == null) Notice(if (ui.locating) "正在定位…" else "未获取到位置，可手选起点或重新定位。")
             if (day.start != null || base == null) {
                 TextAction(if (day.start != null) "改用当前位置" else "重新定位", useCurrent,
                     Modifier.testTag("suggest_use_current").padding(vertical = Space.xxs),
@@ -254,12 +256,19 @@ internal fun SuggestPage(book: Book, journal: Journal, page: Page.Suggest) {
             SwitchRow("同地连续镜头共用一次停留", day.shareVenueTime, { edit { copy(shareVenueTime = it) } })
             if (day.next.isNotEmpty()) {
                 SwitchRow("在已选机位之外补充推荐", request.includeMore, { update(request.copy(includeMore = it)) })
-                SectionTitle("保留的安排 · ${day.next.size} 个")
+                if (request.fromDraft) {
+                    SectionTitle("选点草稿 · ${day.next.size} 个")
+                    val allRequired = day.next.all { it.required }
+                    SwitchRow("全部标为必去", allRequired, { required ->
+                        edit { copy(stops = stops.map { it.copy(required = required) }) }
+                    })
+                } else SectionTitle("保留的安排 · ${day.next.size} 个")
                 Notice("必去机位不会因时间不足被自动移除。可以点按切换为可选。")
             }
         }
         items(day.next, key = { "chosen-" + it.id }) { stop ->
-            SceneRow(stop.scene, { book.open(Page.View(stop.scene, page.original?.id)) }, "${stop.minutes} 分", trailing = {
+            val duration = if (request.fromDraft) minutes.toIntOrNull() ?: request.minutes else stop.minutes
+            SceneRow(stop.scene, { book.open(Page.View(stop.scene, page.original?.id)) }, "$duration 分", trailing = {
                 TextAction(if (stop.required) "必去" else "可选", {
                     edit { copy(stops = stops.map { if (it.id == stop.id) it.copy(required = !it.required) else it }) }
                 })
@@ -284,6 +293,11 @@ private suspend fun Book.verify(day: JournalDay): cn.anitabi.navigator.core.mode
     } else planner.planRoad(state.roadRequest(anime, origin))
 }
 
+internal fun outingEnd(date: String, time: LocalTime, zone: String, minutes: Int): String {
+    val start = LocalDate.parse(date)
+    return start.atTime(time).atZone(ZoneId.of(zone)).plusMinutes(minutes.toLong()).clockFrom(start)
+}
+
 @Composable
 private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
     val checked = page.checked
@@ -298,11 +312,11 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
         request.available * 60L - estimate.seconds, estimate.marginSeconds ?: Long.MAX_VALUE
     ) else current.remaining * 60L
     val time = LocalTime.parse(day.startsAt)
-    val end = time.plusMinutes(preview.total.toLong())
     val expired = day.isPast(now) || day.returnElapsed(now)
-    val canApply = preview.chosen.isNotEmpty() && !page.busy && !expired
+    val saving = book.pages.saving === page
+    val canApply = preview.chosen.isNotEmpty() && !page.busy && !expired && !saving
     fun replace(next: Suggestion?) {
-        if (page.busy) return
+        if (page.busy || saving) return
         page.checked = null
         page.feedback = null
         page.preview = next
@@ -325,7 +339,7 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
         }
     }
     fun save() {
-        if (!canApply) return
+        if (!canApply || page.busy || book.pages.saving === page || book.active !== page || page.preview !== preview) return
         val original = page.original
         val name = preview.chosen.mapNotNull { it.stop.scene.workName }.distinct().singleOrNull()
             ?: preview.request.area.ifBlank { day.date }
@@ -344,13 +358,33 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
         }
     }
     val list = rememberLazyListState()
-    val order = rememberPreviewOrder(preview, list, !page.busy,
+    val order = rememberPreviewOrder(preview, list, !page.busy && !saving,
         movableIds = { plan -> plan.chosen.map { it.stop.id } },
         move = { plan, from, to -> plan.move(from, to - from) }, apply = { replace(it) })
-    BookList(list) {
+    val placeCount = venueScenes(day.next.map { it.scene }).size
+    val ready = hasSettledOn(preview, comesWithPage = true)
+    PlanningForm(list = list, footer = {
+        if (preview.chosen.isNotEmpty()) {
+            val reason = when {
+                expired -> "日期或最晚回站时间已过，请修改偏好"
+                balance < 0 -> "预计超时 ${abs(balance).minutesText()}，可减少停留或移出地点"
+                else -> "预计剩余 ${balance.spareTimeText()}"
+            }
+            Text(reason, style = MaterialTheme.typography.bodyMedium,
+                color = if (expired || balance < 0) LocalAppColors.current.warning else LocalAppColors.current.inkMuted,
+                modifier = Modifier.padding(bottom = Space.xs).testTag("suggest_balance"))
+            val action = if (page.original == null) "创建行程" else "更新当天安排"
+            PlanButton(if (saving) "保存中…" else "$action · ${preview.chosen.size} 站", { if (ready) save() },
+                Modifier.fillMaxWidth().testTag("suggest_apply"), enabled = canApply && ready)
+        }
+    }) {
         item {
-            val placeCount = venueScenes(day.next.map { it.scene }).size
             SectionTitle("$placeCount 个地点 · ${preview.chosen.size} 个机位")
+            if (request.fromDraft) {
+                val picks = request.day.next.mapTo(hashSetOf()) { it.id }
+                val used = preview.chosen.count { it.stop.id in picks }
+                Notice("选用草稿中的 $used / ${picks.size} 个镜头，原草稿会保留。")
+            }
             if (expired) Notice("日期或最晚回站时间已过，请修改偏好。", warning = true)
             val leaves = estimate?.begins?.clockAt(day.zone) ?: time.toString()
             Notice("${day.date} $leaves 从 ${day.start?.name} 出发" + (day.station?.let { station ->
@@ -359,8 +393,8 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
             if (preview.chosen.isEmpty()) {
                 Notice("起点附近没有符合条件的机位。试试从收藏或作品所在片区出发，也可以延长时间。")
             } else if (checked == null) {
-                val next = if (preview.total + time.toSecondOfDay() / 60 >= 1440) "次日 " else ""
-                Text("估计 ${CommonCopy.duration(preview.total)} · $next$end 结束",
+                val end = outingEnd(day.date, time, day.zone, preview.total)
+                Text("估计 ${CommonCopy.duration(preview.total)} · $end 结束",
                     style = MaterialTheme.typography.titleLarge, color = LocalAppColors.current.ink)
                 Notice("路上约 ${preview.travel} 分 · 停留 ${day.dwell} 分。按直线距离加绕行量估算，公交含粗略接驳和候车，尚未核对路线、班次和开放时间。")
             } else {
@@ -372,8 +406,6 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
             if (checked != null && estimate?.reliable != true)
                 Notice("路线服务缺少完整时刻或路段，余量仍按本机估算。", warning = true)
             if (preview.chosen.isNotEmpty()) {
-                Notice(if (balance < 0) "超出 ${abs(balance).minutesText()} · 可缩短停留或移出可选机位"
-                    else "预计还剩 ${balance.spareTimeText()}，请为进出站和排队留时间。", warning = balance < 0)
                 if (balance < 0 && preview.chosen.any { !it.stop.required }) {
                     TextAction(if (checked == null) "精简可选机位，保留必去" else "移出一处可选机位，重新估算", {
                         if (checked == null) replace(current.trim()) else replace(preview.remove(
@@ -384,8 +416,8 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
             if (preview.unavailable > 0) Notice("已略过无法与起点使用同一路线服务的推荐。")
             page.feedback?.let { Notice(it, warning = true) }
             ButtonRow {
-                OutlineButton("修改偏好", { replace(null) }, enabled = !page.busy)
-                if (preview.chosen.isNotEmpty()) PlanButton(if (page.busy) "核对中…" else "核对路线", { verify() },
+                OutlineButton("修改偏好", { replace(null) }, enabled = !page.busy && !saving)
+                if (preview.chosen.isNotEmpty()) OutlineButton(if (page.busy) "核对中…" else "核对路线（可选）", { verify() },
                     Modifier.testTag("suggest_check"), enabled = canApply)
             }
             if (checked == null && preview.chosen.isNotEmpty())
@@ -400,15 +432,10 @@ private fun OutingPreview(book: Book, page: Page.Suggest, preview: Suggestion) {
                     }))
             }
         }
-        if (preview.chosen.isNotEmpty()) item {
-            if (balance < 0) Notice("仍有超时风险，采用后请继续调整。", warning = true)
-            PlanButton(if (page.original == null) "采用并创建一天行程" else "采用这份安排", { save() },
-                Modifier.fillMaxWidth().testTag("suggest_apply"), enabled = canApply)
-        }
         if (preview.alternatives.isNotEmpty()) item { SectionTitle("其他候选 · 点按查看机位") }
         items(preview.alternatives, key = { "extra-" + it.stop.id }) { option ->
             SceneRow(option.stop.scene, { book.open(Page.View(option.stop.scene)) }, option.reason, trailing = {
-                TextAction("加入", { replace(preview.add(option)) }, enabled = !page.busy)
+                TextAction("加入", { replace(preview.add(option)) }, enabled = !page.busy && !saving)
             })
         }
     }

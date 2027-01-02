@@ -56,7 +56,7 @@ internal fun RouteMapContent.drawing(colors: RouteColors, legUnderWay: Int?, bai
     }.partition { it.part.isQuiet }
     val levels = stopLevels()
     val pins = stops.mapIndexed { index, stop ->
-        RoutePin(stop.id, stop.coordinate, (firstNumber + index).takeIf { numbered }, levels[index])
+        RoutePin(stop.id, stop.coordinate, numbers[index], levels[index])
     }
     return RouteDrawing(quiet, lines, pins)
 }

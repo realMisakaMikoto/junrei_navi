@@ -343,7 +343,7 @@ fun MapButton(contentDescription: String, onClick: () -> Unit, modifier: Modifie
     ) { content() }
 }
 
-/** "行程 · N" capsule floating above the card. */
+/** Map selection and its counts floating above the card. */
 @Composable
 fun TripPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current

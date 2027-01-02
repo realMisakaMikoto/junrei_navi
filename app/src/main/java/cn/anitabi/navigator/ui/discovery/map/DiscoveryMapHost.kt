@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
+import cn.anitabi.navigator.ui.map.MapLibreRuntime
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
@@ -39,6 +42,12 @@ internal object MapLibreDiscoveryHost : DiscoveryMapHost {
         events: State<DiscoveryMapEvents>,
         picking: Boolean,
     ) {
+        val context = LocalContext.current
+        val software = remember(context) { mutableStateOf(!MapLibreRuntime.isRendererSupported(context)) }
+        if (software.value) {
+            FlatDiscoveryMap(state, scene, modifier, events)
+            return
+        }
         val padding = scene.padding
         val density = scene.density
         val hidden = remember(state.viewport, padding, state.width, state.height, density) {
@@ -74,7 +83,7 @@ internal object MapLibreDiscoveryHost : DiscoveryMapHost {
             onStyleLoaded = { map, style ->
                 (state.adapter as? MapLibreDiscoveryMapAdapter)?.attachIfCurrent(map, style)
             },
-            onUnavailable = { events.value.onUnavailable() },
+            onUnavailable = { software.value = true },
             onViewportSizeChanged = { w, h -> state.resize(w, h, events.value) },
             isPlaced = session?.isShown == true,
         )

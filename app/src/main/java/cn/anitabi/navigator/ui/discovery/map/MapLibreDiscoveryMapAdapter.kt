@@ -202,7 +202,7 @@ internal class MapLibreDiscoveryMapAdapter(
         val click = MapLibreMap.OnMapClickListener { latLng ->
             val screen = map.projection.toScreenLocation(latLng)
             if (pictureTap(ScreenPoint(screen.x, screen.y), false)) return@OnMapClickListener true
-            val hit = runCatching { map.queryRenderedFeatures(screen, MARKER_LAYER) }.getOrNull()
+            val hit = if (markers.isEmpty()) null else runCatching { map.queryRenderedFeatures(screen, MARKER_LAYER) }.getOrNull()
                 ?.firstNotNullOfOrNull { it.getStringProperty("id") }
             if (hit != null) onMarker(hit) else onMapTap(ScreenPoint(screen.x, screen.y))
             true
@@ -445,6 +445,8 @@ internal class MapLibreDiscoveryMapAdapter(
             circleStrokeWidth(dotSize(DOT_SMALL_STROKE_DP, DOT_LARGE_STROKE_DP)),
             circlePitchScale(Property.CIRCLE_PITCH_SCALE_VIEWPORT),
         )
+        // At wider scales the viewport draws one counted marker for each group of nearby shots.
+        dots.minZoom = INDIVIDUAL_DOT_ZOOM - ZOOM_OFFSET
         // Newer dot layers draw above older ones, and every dot layer under the markers.
         loaded.addLayerBelow(dots, MARKER_LAYER)
     }

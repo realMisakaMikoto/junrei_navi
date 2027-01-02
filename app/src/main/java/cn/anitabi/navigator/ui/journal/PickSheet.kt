@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +64,11 @@ internal fun PickSheet(
     val chosen = remember(page.chosen) { page.chosen.mapTo(linkedSetOf()) { it.id } }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun finishTyping() {
+        keyboard?.hide()
+        focus.clearFocus(force = true)
+    }
     var detent by rememberSaveable(page.key) { mutableStateOf(PanelDetent.HALF) }
     var query by rememberSaveable(page.key) { mutableStateOf("") }
     var visible by remember { mutableStateOf<Set<String>?>(null) }
@@ -97,7 +103,7 @@ internal fun PickSheet(
         }
     }
     fun highlight(ids: List<String>) {
-        focus.clearFocus()
+        finishTyping()
         showSelected = false
         hits = ids
         detent = PanelDetent.HALF
@@ -107,7 +113,8 @@ internal fun PickSheet(
         val point = d.pointsById[site.id]
         if (point == null) site else site.withDetails(point, works[point.subjectId])
     }
-    OpenForTyping(isTyping = !wide && isKeyboardUp(), onDetent = { detent = it })
+    val typing = !wide && isKeyboardUp()
+    OpenForTyping(isTyping = typing, onDetent = { detent = it })
     SheetScaffold(
         detent = detent, onDetentChange = { detent = it }, mediumRatio = .59f, wide = wide, layerKey = page.key,
         modifier = Modifier.testTag("journal_picker"), leastBody = if (isLargeText()) 276.dp else 216.dp,
@@ -134,7 +141,7 @@ internal fun PickSheet(
                 },
                 onNeedDetails = { id -> scope.launch { book.app.discoveryRepository.ensureSubjectDetails(id) } },
                 onCameraChanged = { page.camera = it },
-                onManualMove = { command = null; hits = emptyList(); focus.clearFocus() },
+                onManualMove = { command = null; hits = emptyList(); finishTyping() },
                 onUnavailable = { failed = true; detent = PanelDetent.EXPANDED }, modifier = modifier,
             )
         },
@@ -143,7 +150,7 @@ internal fun PickSheet(
                 page.recording -> "选择记录地点"
                 day != null -> "添加到 ${day.date}"
                 else -> page.label
-            }, book)
+            }, book, modifier = Modifier.formTitleFocus())
         },
         body = {
             error?.let { Notice(it, warning = true) }
@@ -153,7 +160,8 @@ internal fun PickSheet(
                 hits = emptyList()
                 showSelected = false
             }, "作品、地点或城市")
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Leave room for a tappable result even with a selection and the keyboard on a short screen.
+            if (!typing) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(when {
                     showSelected -> "已选地点"
                     hits.isNotEmpty() -> "地图选中 · ${hits.size} 个地点"
@@ -178,13 +186,13 @@ internal fun PickSheet(
                             val ready = hasSettledOn(on)
                             fun toggle() {
                                 if (!ready) return
-                                focus.clearFocus()
+                                finishTyping()
                                 page.chosen = if (on) page.chosen.filterNot { it.id == id } else page.chosen + scene
                                 if (!on && search.isNotEmpty()) command = DiscoveryCameraCommand.Focus(System.nanoTime(), id)
                                 if (page.chosen.isEmpty()) showSelected = false
                             }
                             SceneRow(scene, {
-                                focus.clearFocus()
+                                finishTyping()
                                 book.open(Page.View(scene, page.dayId))
                             }, d.areas?.byId?.get(scene.id), trailing = if (page.recording) null else ({
                                 PickAction(on, { toggle() }, Modifier.testTag("journal_pick_$id"), available = id !in existing)
@@ -194,7 +202,7 @@ internal fun PickSheet(
                 }
             }
         },
-        footer = if (selected.isEmpty()) null else ({
+        footer = if (selected.isEmpty() || typing) null else ({
             PlanButton(if (day != null) "添加 ${selected.size} 个地点到 ${day.date}" else "放入草稿 · ${selected.size} 个地点", {
                 if (day != null) book.addToDay(day.id, selected, book::back)
                 else book.collectSites(selected)

@@ -60,19 +60,20 @@ internal class PendingPhoto {
         }
     }
 
-    fun save(book: Book, page: Page, write: suspend (File?) -> Visit?) {
+    fun save(book: Book, page: Page.Editor, write: suspend (File?) -> Visit?) {
+        val closeBook = page.exit == EditorExit.CLOSE
+        page.exit = null
         run(book, page, "未能保存，请检查照片和本机剩余空间后重试。") {
             val saved = write(file)
             replace(null)
-            if (book.active === page) book.recordSaved(saved.takeIf { page is Page.Write && page.route != null })
+            if (book.active === page) book.recordSaved(saved.takeIf { page is Page.Write && page.route != null }, closeBook = closeBook)
         }
     }
 }
 
 internal fun Page.clearAttachment() {
     when (this) {
-        is Page.Note -> attachment.discard()
-        is Page.Write -> attachment.discard()
+        is Page.Editor -> attachment.discard()
         is Page.Album -> attachment.discard()
         is Page.Camera -> capture.discard()
         else -> Unit

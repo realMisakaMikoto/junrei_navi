@@ -37,14 +37,20 @@ internal fun TripStopList(
 ) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth()) {
+        val numbers = ends.endpoints.numbers(points)
         ends.start?.let { TimelineEnd(it, isStart = true) }
         points.forEachIndexed { index, point ->
             val place = placeNameOf(point.name)
+            val number = numbers[index]
+            if (number == null) {
+                TimelineEnd("${ends.endpoints.label(point.id)} · ${place.name}", isStart = point.id == ends.endpoints.origin)
+                return@forEachIndexed
+            }
             val completed = point.id in completedIds
             // The place the user is at stays the last one headed for until there is another.
             val current = !completed && point.id == currentId
             TimelineRow(
-                number = index + 1,
+                number = number,
                 mark = when {
                     completed -> StopMark.DONE
                     current -> StopMark.NEXT

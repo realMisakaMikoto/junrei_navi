@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,7 @@ import cn.anitabi.navigator.ui.design.*
 internal fun MainTabs(book: Book, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val pages = book.pages
     Surface(
         modifier = modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s)
@@ -44,7 +46,8 @@ internal fun MainTabs(book: Book, modifier: Modifier = Modifier) {
                     Modifier.weight(1f).heightIn(min = Size.touch).clip(Shapes.pill)
                         .then(if (selected) Modifier.background(c.ink) else Modifier)
                         .selectable(selected, role = Role.Tab) {
-                            focus.clearFocus()
+                            keyboard?.hide()
+                            focus.clearFocus(force = true)
                             book.switchTo(page)
                         }.testTag(tag).padding(vertical = Space.xs),
                     horizontalAlignment = Alignment.CenterHorizontally,

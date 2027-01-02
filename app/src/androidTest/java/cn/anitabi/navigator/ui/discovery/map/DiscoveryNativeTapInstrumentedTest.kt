@@ -43,7 +43,7 @@ class DiscoveryNativeTapInstrumentedTest {
 
     @Test fun aTapOnANativeVectorDotOffersTheWholeDenseStackInDrawOrder() {
         val ids = List(128) { "903::" + it.toString().padStart(3, '0') }
-        val harness = settledHarness(CHINA, ids)
+        val harness = settledHarness(CHINA, ids, zoom = INDIVIDUAL_DOT_ZOOM + .25f)
         val native = nativeMap(harness)
         awaitDot(harness, native)
         NativeTouch.jitteredTap(dotOnScreen(harness, native))
@@ -132,8 +132,8 @@ class DiscoveryNativeTapInstrumentedTest {
         return Offset(location[0].toFloat(), location[1].toFloat())
     }
 
-    private fun settledHarness(source: GeoPoint, stack: List<String> = emptyList()): Harness {
-        val harness = Harness(source)
+    private fun settledHarness(source: GeoPoint, stack: List<String> = emptyList(), zoom: Float = STREET_ZOOM): Harness {
+        val harness = Harness(source, zoom)
         if (stack.isNotEmpty()) {
             val (dot, neighbour) = harness.points
             harness.points = stack.map { dot.copy(id = it) } + neighbour
@@ -191,7 +191,7 @@ class DiscoveryNativeTapInstrumentedTest {
         fun stop() = InstrumentationRegistry.getInstrumentation().runOnMainSync { handler.removeCallbacks(this) }
     }
 
-    private class Harness(val source: GeoPoint) {
+    private class Harness(val source: GeoPoint, zoom: Float) {
         lateinit var root: View
         // About 450 m north: far outside the touch radius at street zoom, near enough to be on screen.
         private val neighbour = source.copy(latitude = source.latitude + .004)
@@ -200,7 +200,7 @@ class DiscoveryNativeTapInstrumentedTest {
             DiscoveryMapPoint(NEIGHBOUR_ID, 904L, neighbour, "", Color.CYAN),
         ))
         var command by mutableStateOf<DiscoveryCameraCommand?>(
-            DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(source, STREET_ZOOM)),
+            DiscoveryCameraCommand.Restore(1L, DiscoveryCameraPosition(source, zoom)),
         )
         @Volatile var map: MapLibreMap? = null
         @Volatile var applied = emptyList<Long>()

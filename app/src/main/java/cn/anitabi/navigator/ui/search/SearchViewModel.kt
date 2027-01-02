@@ -68,8 +68,12 @@ class SearchViewModel(
                                 draftId = draft.draftId,
                                 selectedAnimeData = data,
                                 selectedPointIds = restored.selectedPointIds,
-                                bulkChanges = if (current.draftId != null && current.draftId != draft.draftId) emptyMap()
-                                    else current.bulkChanges.withoutTouched(current.selectedPointIds.changedFrom(restored.selectedPointIds)),
+                                bulkChanges = if (current.draftId != draft.draftId &&
+                                    (current.draftId != null || current.bulkChanges.isEmpty())) {
+                                    restored.undoHistory(draft)
+                                } else current.bulkChanges.withoutTouched(current.selectedPointIds.changedFrom(restored.selectedPointIds)),
+                                manualOriginName = draft.manualOrigin?.name,
+                                linkedRoute = draft.schedule != null || draft.sourceTourId != null || draft.generatedTourId != null,
                                 errorMessage = error,
                             )
                         }
@@ -172,7 +176,7 @@ class SearchViewModel(
                 val missing = group.map { it.second }.distinctBy { it.id }
                     .filterNot { scopedPilgrimagePointId(anime.subjectId, it.id) in updated.selectedPointIds }
                 if (missing.isEmpty()) updated else updated.withDiscoveryPoints(anime, missing).copy(
-                    bulkChanges = updated.bulkChanges + (anime.subjectId to BulkChange(anime, missing, added = true)),
+                    bulkChanges = updated.bulkChanges.record(BulkChange(anime, missing, added = true)),
                 )
             }
         }
@@ -195,7 +199,7 @@ class SearchViewModel(
         val change = BulkChange(work.anime, removed, added = false)
         mutableState.value = current.copy(
             selectedPointIds = current.selectedPointIds - change.ids,
-            bulkChanges = current.bulkChanges + (id to change), errorMessage = null,
+            bulkChanges = current.bulkChanges.record(change), errorMessage = null,
         )
         persistSelection()
         return removed.size
@@ -203,10 +207,12 @@ class SearchViewModel(
 
     fun undoWork(id: Long): Int {
         val current = state.value
-        val change = current.bulkChanges[id] ?: return 0
+        val history = current.bulkChanges[id] ?: return 0
+        val change = history.lastOrNull() ?: return 0
         val restored = if (change.added) current.copy(selectedPointIds = current.selectedPointIds - change.ids)
             else current.withDiscoveryPoints(change.anime, change.points)
-        mutableState.value = restored.copy(bulkChanges = restored.bulkChanges - id, errorMessage = null)
+        val earlier = if (history.size == 1) restored.bulkChanges - id else restored.bulkChanges + (id to history.dropLast(1))
+        mutableState.value = restored.copy(bulkChanges = earlier, errorMessage = null)
         persistSelection()
         return change.points.size
     }
@@ -255,7 +261,12 @@ class SearchViewModel(
         val isUnchanged = initial === previous && initial.hasPlaces(places)
         val chosenAnew = if (isUnchanged) initial else initial.withPlaces(works, combined.anime, places)
         // The date and time stay as typed: they are read on the clock of the places.
-        val draft = chosenAnew.copy(transitZoneId = zone?.id ?: initial.transitZoneId)
+        val draft = chosenAnew.copy(
+            transitZoneId = zone?.id ?: initial.transitZoneId,
+            addedBatches = current.bulkChanges.mapValues { (_, history) ->
+                history.takeLastWhile { it.added }.map { batch -> batch.points.map(PilgrimagePoint::id) }
+            }.filterValues { it.isNotEmpty() },
+        )
         if (draft != previous) drafts.replace(draft)
         mutableState.update { it.copy(draftId = draft.draftId) }
         return draft.draftId
@@ -379,12 +390,31 @@ data class BulkChange(val anime: Anime, val points: List<PilgrimagePoint>, val a
 private fun Set<String>.changedFrom(other: Set<String>) =
     if (this == other) emptySet() else (this - other) + (other - this)
 
-private fun Map<Long, BulkChange>.withoutTouched(ids: Set<String>): Map<Long, BulkChange> {
-    if (ids.isEmpty() || isEmpty()) return this
-    return mapValues { (work, change) ->
-        change.copy(points = change.points.filterNot { scopedPilgrimagePointId(work, it.id) in ids })
-    }.filterValues { it.points.isNotEmpty() }
+private fun Map<Long, List<BulkChange>>.record(change: BulkChange): Map<Long, List<BulkChange>> {
+    val id = change.anime.subjectId
+    return this + (id to (get(id).orEmpty() + change))
 }
+
+private fun Map<Long, List<BulkChange>>.withoutTouched(ids: Set<String>): Map<Long, List<BulkChange>> {
+    if (ids.isEmpty() || isEmpty()) return this
+    return mapValues { (work, history) ->
+        history.mapNotNull { change ->
+            val untouched = change.points.filterNot { scopedPilgrimagePointId(work, it.id) in ids }
+            if (untouched.isEmpty()) null else change.copy(points = untouched)
+        }
+    }.filterValues { it.isNotEmpty() }
+}
+
+// Restore only additions still backed by the draft. Never keep deleted places in storage just for undo.
+private fun RestoredSearchSelection.undoHistory(draft: PlannerDraft): Map<Long, List<BulkChange>> =
+    draft.addedBatches.mapValues { (id, batches) ->
+        val work = animeData[id] ?: return@mapValues emptyList()
+        val available = work.points.associateBy(PilgrimagePoint::id).toMutableMap()
+        batches.mapNotNull { rawIds ->
+            val points = rawIds.mapNotNull(available::remove)
+            if (points.isEmpty()) null else BulkChange(work.anime, points, added = true)
+        }
+    }.filterValues { it.isNotEmpty() }
 
 data class SearchUiState(
     val draftId: String? = null,
@@ -400,13 +430,18 @@ data class SearchUiState(
     val errorMessage: String? = null,
     /** Bangumi works opened as list-only cards; not part of the selection. */
     val remoteWorks: Map<Long, RemoteWork> = emptyMap(),
-    val bulkChanges: Map<Long, BulkChange> = emptyMap(),
+    val bulkChanges: Map<Long, List<BulkChange>> = emptyMap(),
+    val linkedRoute: Boolean = false,
+    val manualOriginName: String? = null,
 ) {
+    // Custom stops use the journal's reserved subject, including drafts made by earlier versions.
+    val personalCount: Int = selectedPointIds.count { it.startsWith("-1::") }
+
     val combinedPilgrimageData: PilgrimageData?
         get() = mergePilgrimageData(selectedAnimeData.values)
 
     internal fun withoutPlaces(): SearchUiState =
-        copy(draftId = null, selectedAnimeData = emptyMap(), selectedPointIds = emptySet(), bulkChanges = emptyMap())
+        copy(draftId = null, linkedRoute = false, manualOriginName = null, selectedAnimeData = emptyMap(), selectedPointIds = emptySet(), bulkChanges = emptyMap())
 
     /** A work whose last place was taken out again is no longer part of the trip. */
     internal fun worksWithChosenPoints(): List<PilgrimageData> = selectedAnimeData.values.filter { data ->

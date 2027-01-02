@@ -130,16 +130,16 @@ private fun SettingsBody(state: PlannerUiState, actions: PlannerActions, place: 
     LaunchedEffect(place) { place.comeBack() }
     ScrollToError(state) { place.scroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize().verticalScroll(place.scroll).testTag(TestTags.PLANNER_SETTINGS)) {
-        PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, Modifier.padding(bottom = Space.m))
         val locationFailure = state.errorMessage != null && state.problem in
             listOf(PlannerProblem.START_LOCATION, PlannerProblem.LOCATION_OFF, PlannerProblem.NO_POSITION)
+        val offerOrigin = locationFailure && !state.isSavedTrip && state.selectedPoints.isNotEmpty() && LocalBook.current != null
+        PlannerRouteError(state, actions.onUseExternalMap, actions.onOpenSettings, Modifier.padding(bottom = Space.m),
+            chooseOrigin = if (offerOrigin) ({ ManualOriginChoice(state, actions, prominent = true) }) else null)
         if (locationFailure && !state.isSavedTrip && state.selectedPoints.isNotEmpty()) {
             val first = state.draftOrder.firstOrNull() ?: state.selectedPoints.first()
-            Notice("不授权定位也能规划。手动选择本次起点，然后生成路线。")
             TextAction("从第一站出发 · ${first.name}", {
                 actions.onManualOrigin(personalPlace(first.name, first.coordinate).point)
             }, Modifier.fillMaxWidth().testTag("start_from_first"), icon = Icons.Rounded.Place)
-            ManualOriginChoice(state, actions)
         } else if (state.schedule != null && (state.startsHere || state.manualOrigin != null)) {
             ManualOriginChoice(state, actions)
         }
@@ -213,10 +213,12 @@ private fun GenerateAction(state: PlannerUiState, actions: PlannerActions) {
 }
 
 @Composable
-private fun ManualOriginChoice(state: PlannerUiState, actions: PlannerActions, after: () -> Unit = {}) {
+private fun ManualOriginChoice(state: PlannerUiState, actions: PlannerActions, after: () -> Unit = {}, prominent: Boolean = false) {
     val book = LocalBook.current ?: return
     var choosing by rememberSaveable { mutableStateOf(false) }
-    TextAction("搜索地点、地址或地图选起点", { choosing = true },
+    if (prominent) cn.anitabi.navigator.ui.design.InkButton("手选起点", { choosing = true },
+        Modifier.fillMaxWidth().padding(top = Space.s).testTag("start_on_map"), enabled = !state.isLoading)
+    else TextAction("搜索地点、地址或地图选起点", { choosing = true },
         Modifier.fillMaxWidth().padding(vertical = Space.xxs).testTag("start_on_map"),
         enabled = !state.isLoading, icon = Icons.Rounded.Search)
     if (choosing) OriginChooser(book, state.manualOrigin?.coordinate ?: state.selectedPoints.firstOrNull()?.coordinate,

@@ -35,6 +35,8 @@ data class PlannerDraft(
     val schedule: DaySchedule? = null,
     /** A private start chosen without positioning. It is not a visit or a work. */
     val manualOrigin: PilgrimagePoint? = null,
+    /** Raw IDs of still-selected bulk additions by work, in undo order (newest last). */
+    val addedBatches: Map<Long, List<List<String>>> = emptyMap(),
 ) {
     fun withValidEndpointOrder(): PlannerDraft {
         val start = startPointId?.takeUnless { useCurrentLocation }

@@ -173,6 +173,14 @@ class AppContainer internal constructor(
         cn.anitabi.navigator.data.repository.FilePlannerDraftStorage(java.io.File(appContext.filesDir, "planner-draft")),
         isTourComplete = { id -> tourRepository.get(id)?.storedTour?.navigationState?.isOver == true },
     )
+    // A journey can be previewed, rerouted or repeated without ever taking ownership of the map selection.
+    // Keep only the active preview for Android's back-stack restoration. It can be recreated from the trip.
+    internal val routePreviewDrafts by lazy {
+        cn.anitabi.navigator.data.repository.PlannerDraftRepository(
+            cn.anitabi.navigator.data.repository.FilePlannerDraftStorage(java.io.File(appContext.cacheDir, "route-preview")),
+            isTourComplete = { id -> tourRepository.get(id)?.storedTour?.navigationState?.isOver == true },
+        )
+    }
     /** The user's own keys and the code of their own server. Most people have none of them. */
     val apiKeyStore = ApiKeyStore(appContext)
     private val providerUsage = ProviderUsageMeter(

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.HomeCopy
+import cn.anitabi.navigator.ui.copy.WorkCopy
 import cn.anitabi.navigator.ui.design.LocalAppColors
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewportInvalidation
@@ -54,7 +55,7 @@ internal fun HomeMap(
     onDrag: () -> Unit,
     mapContent: (@Composable (Modifier) -> Unit)?,
     controls: MapControlAreas,
-    topInset: Dp = 0.dp,
+    freeMapTop: Dp? = null,
 ) {
     val d = ui.discovery
     val book = LocalBook.current
@@ -85,7 +86,7 @@ internal fun HomeMap(
 
     val heading by rememberPhoneHeading(ownLocation, enabled = !ownLocationApproximate && mapAvailable)
 
-    val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density) + with(density) { topInset.roundToPx() }, density)
+    val padding = homeMapPadding(insets, WindowInsets.statusBars.getTop(density) + with(density) { (freeMapTop ?: 0.dp).roundToPx() }, density)
     val invalidate by rememberUpdatedState(actions.onViewportInvalidated)
     LaunchedEffect(padding) { invalidate(DiscoveryViewportInvalidation.LAYOUT) }
 
@@ -146,6 +147,13 @@ internal fun HomeMap(
             d.mapFailed -> MapMessage(insets.mapPadding) {
                 Text(HomeCopy.MAP_FAILED, style = MaterialTheme.typography.bodyLarge, color = c.ink, textAlign = TextAlign.Center)
                 OutlineButton(CommonCopy.RETRY, actions.onRetryMap, Modifier.testTag(TestTags.MAP_RETRY))
+            }
+            // The full-screen map has no discovery sheet to report an empty first download.
+            freeMapTop != null && !d.listMode -> MapMessage(insets.mapPadding) {
+                val failed = homeDataStatus(d.data) == HomeDataStatus.FAILED
+                Text(if (failed) WorkCopy.COULD_NOT_LOAD else HomeCopy.PLACES_LOADING,
+                    style = MaterialTheme.typography.bodyLarge, color = c.ink, textAlign = TextAlign.Center)
+                if (failed) OutlineButton(CommonCopy.RETRY, actions.onRefresh)
             }
         }
     }

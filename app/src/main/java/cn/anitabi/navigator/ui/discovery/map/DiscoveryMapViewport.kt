@@ -127,6 +127,7 @@ private class ViewportRead(
     private val inputs: Any,
 ) {
     private val token = state.generation.next(index.key)
+    private val previewDelay = if (state.viewport.cameraRevision != state.cameraRevision) 0L else PREVIEW_SETTLE_MILLIS
     private val current: Boolean get() = state.generation.accepts(token) && state.currentInputs === inputs
 
     suspend fun run() {
@@ -138,7 +139,7 @@ private class ViewportRead(
             val read = read() ?: return
             state.viewport = read
             // Artwork can start early. A list or a selection must still wait for a stable camera.
-            delay(VIEWPORT_SETTLE_MILLIS - PREVIEW_SETTLE_MILLIS)
+            delay(VIEWPORT_SETTLE_MILLIS - previewDelay)
             if (!current) return
             events.onVisibleIdsChanged(read.ids)
             if (selectionToken != null && events.onViewportCalculated(selectionToken, read.ids)) {
@@ -160,7 +161,8 @@ private class ViewportRead(
         val frame = session.map.screenDots
         if (frame != null && frame.snapshot !== session.dots.snapshot) return null
         val project = if (frame == null) session.flatProjector(scene.density) else null
-        delay(PREVIEW_SETTLE_MILLIS)
+        // Do not defer the first set of tappable dots while their titles are still arriving.
+        delay(previewDelay)
         if (!current) return null
         // Metadata can change without the coordinate index changing. Rebuild for a new list only.
         val lookup = state.metadata?.takeIf { it.items === scene.points }
@@ -180,9 +182,14 @@ private class ViewportRead(
             ) else emptyList()
             val load = if (previews) visible.asSequence().filter { metadata[it.id]?.detailsLoaded == false }
                 .map { it.subjectId }.distinct().take(8).toSet() else emptySet()
-            val exposed = exposedPictures(pictures, scene.density)
+            val exposed = streetPictures(pictures, scene.density, scene.focusedPointId, scene.selectedIds)
+            val clusters = if (frame == null) groupDiscoveryDots(
+                visible, scene.density, zoom, scene.focusedPointId, scene.selectedIds,
+            ) else emptyList()
             worker.ensureActive()
-            DiscoveryViewportDots(visible, chooseAvatars(zoom, visible, metadata, content), inputs, pictures, load, revision, exposed)
+            val avatars = if (clusters.any { it.ids.size > 1 } || visible.size > 24 || zoom >= DISCOVERY_AVATAR_MAX_ZOOM) emptyList()
+                else chooseAvatars(zoom, visible, metadata, content).take(4)
+            DiscoveryViewportDots(visible, avatars, inputs, pictures, load, revision, exposed, clusters)
         }
         return dots.takeIf { current && session.map.screenDots === frame }
     }

@@ -55,7 +55,7 @@ internal fun MapCredits(
         modifier.padding(horizontal = Space.xs).clip(shape)
             .clickable(role = Role.Button, onClickLabel = "查看地图来源", onClick = onOpen)
             .testTag("map-credits").heightIn(min = Size.touch)
-            .padding(vertical = Space.xxs).wrapContentHeight()
+            .wrapContentHeight()
             .background(colors.surface.copy(alpha = .92f), shape)
             .padding(horizontal = Space.xs, vertical = 2.dp),
         // On a narrow screen give enlarged text a full line below the logo.

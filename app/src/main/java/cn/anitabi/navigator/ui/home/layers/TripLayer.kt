@@ -59,7 +59,9 @@ internal fun tripLayer(ctx: LayerContext): LayerSlots {
         header = { TripHeader(ctx, check.count) },
         buttons = {
             // What the button will do, or why it does nothing, stays next to it however far the list is scrolled.
-            if (check.count == 1) Notice(TripCopy.ONE_PLACE)
+            val origin = ctx.ui.selection.manualOriginName
+            if (origin != null) Notice("起点 · $origin")
+            else if (check.count == 1) Notice(TripCopy.ONE_PLACE)
             if (check.mixedRegions) Notice(TripCopy.MIXED_REGIONS, warning = true)
             InkButton(TripCopy.PLAN, ctx.actions.onPlan, Modifier.fillMaxWidth().testTag(TestTags.TRIP_PLAN), enabled = check.canPlan)
         },
@@ -111,10 +113,12 @@ internal fun openChosen(ctx: LayerContext, work: Anime, pointId: String) = when 
 
 @Composable
 private fun TripHeader(ctx: LayerContext, count: Int) {
+    val selection = ctx.ui.selection
+    val title = TripCopy.title(selection.linkedRoute)
     var confirm by rememberSaveable { mutableStateOf(false) }
     SheetHeader(
-        title = TripCopy.TITLE,
-        subtitle = count.takeIf { it > 1 }?.let(CommonCopy::frames),
+        title = title,
+        subtitle = count.takeIf { it > 0 }?.let { TripCopy.count(it, selection.personalCount) },
         closeLabel = CommonCopy.CLOSE,
         onClose = ctx.actions.onBack,
         actions = {
@@ -126,8 +130,8 @@ private fun TripHeader(ctx: LayerContext, count: Int) {
     )
     if (confirm) InkDialog(
         onDismissRequest = { confirm = false },
-        title = { Text(TripCopy.CLEAR_TITLE) },
-        text = { Text(TripCopy.clearBody(count)) },
+        title = { Text(if (selection.linkedRoute) "清空地图上的当天路线？" else TripCopy.CLEAR_TITLE) },
+        text = { Text(TripCopy.clearBody(count, selection.personalCount, selection.linkedRoute)) },
         confirmButton = { DialogAction(TripCopy.CLEAR, { confirm = false; ctx.actions.onClearTrip() }, warning = true) },
         dismissButton = { DialogAction(CommonCopy.CANCEL, { confirm = false }) },
     )
@@ -155,7 +159,7 @@ private fun TripsBody(ctx: LayerContext) {
             RowGroup(rowMotion().padding(top = Space.xs, bottom = Space.xs)) {
                 ListRow(
                     title = TripsCopy.DRAFT,
-                    subtitle = CommonCopy.points(draftCount),
+                    subtitle = TripCopy.count(draftCount, ctx.ui.selection.personalCount.coerceAtMost(draftCount)),
                     onClick = actions.onOpenTrip,
                     trailing = { TextAction(TripsCopy.CONTINUE, actions.onOpenTrip) },
                 )

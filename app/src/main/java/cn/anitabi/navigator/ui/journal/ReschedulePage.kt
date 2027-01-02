@@ -25,10 +25,11 @@ import java.time.Instant
 internal fun DayActions(book: Book, page: Page.Day, day: JournalDay, trip: Journey, choices: List<Scene>) {
     val canPlan = day.next.isNotEmpty() || day.station != null
     if (choices.isEmpty() && !canPlan) return
+    val ready = hasSettledOn(page.key to day.id, comesWithPage = true)
     ButtonRow {
         if (choices.isNotEmpty()) {
             val label = if (canPlan) "草稿添加" else "从草稿添加"
-            PlanButton("$label · ${choices.size}", { page.startPicking(choices) },
+            PlanButton("$label · ${choices.size}", { if (ready) page.startPicking(choices) },
                 Modifier.testTag("journal_distribute"), icon = Icons.Rounded.Add)
         }
         if (canPlan) {
@@ -37,7 +38,7 @@ internal fun DayActions(book: Book, page: Page.Day, day: JournalDay, trip: Journ
                 choices.isEmpty() -> "规划当天路线"
                 else -> "规划路线"
             }
-            PlanButton(label, { book.plan(day, trip.title) }, Modifier.testTag("plan_day"),
+            PlanButton(label, { if (ready) book.plan(day, trip.title) }, Modifier.testTag("plan_day"),
                 icon = Icons.Rounded.Route, secondary = choices.isNotEmpty())
         }
     }

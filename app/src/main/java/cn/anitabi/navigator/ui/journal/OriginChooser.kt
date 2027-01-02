@@ -62,6 +62,10 @@ internal fun OriginChooser(
                             item {
                                 PaperField(if (station) "返程地点或地址" else "地点名称或地址", query, { query = it },
                                     if (station) "例如 新宿站西口" else "例如 朋友家附近的咖啡店或门牌号", limit = 120)
+                                // The first offline match must fit above the IME. Online lookups still require an explicit tap.
+                                if (query.isNotBlank()) Destinations(book, query, center, station, leadWithResult = true) {
+                                    choose(personalPlace(it.label, it.coordinate))
+                                }
                                 WebPlaceSearch(book.app.placeSearch, query, center, if (station) "设为返程地点" else "从这里出发", choose)
                                 ButtonRow {
                                     OutlineButton("地图落针", { picking = true }, Modifier.testTag("choose_on_map"))
@@ -81,7 +85,7 @@ internal fun OriginChooser(
                                         choose(personalPlace(query.trim().ifEmpty { if (station) "返程车站" else "地图起点" }, spot))
                                     }, Modifier.fillMaxWidth())
                                 }
-                                Destinations(book, query, center, station) { choose(personalPlace(it.label, it.coordinate)) }
+                                if (query.isBlank()) Destinations(book, query, center, station) { choose(personalPlace(it.label, it.coordinate)) }
                             }
                             val known = history.filter { it.name.contains(query.trim(), true) }
                             if (known.isNotEmpty() && !station) {

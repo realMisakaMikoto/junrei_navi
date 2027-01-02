@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.anitabi.navigator.ui.TestTags
+import cn.anitabi.navigator.ui.journal.LocalBook
 import cn.anitabi.navigator.ui.copy.HomeCopy
 import cn.anitabi.navigator.ui.copy.SearchCopy
 import cn.anitabi.navigator.ui.design.IconAction
@@ -78,6 +79,7 @@ internal fun SearchField(opening: String?, text: String, onText: (String) -> Uni
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val report by rememberUpdatedState(onText)
+    val visible = LocalBook.current?.active == null
     val input = rememberSaveable(opening, saver = searchInputSaver(opening)) { SearchInput(opening, TextFieldState(text)) }
     fun openKeyboard() {
         focus.requestFocus()
@@ -85,8 +87,14 @@ internal fun SearchField(opening: String?, text: String, onText: (String) -> Uni
         keyboard?.show()
     }
     LaunchedEffect(input) {
-        if (input.isNew) openKeyboard()
+        // A covered search stays composed. Only a new, visible search may start an IME session.
+        if (input.isNew && visible) openKeyboard()
         snapshotFlow { input.text.text.toString() }.collect { report(it) }
+    }
+    if (!visible) {
+        // Disconnect the old input connection even on Android 8, while retaining text and cursor.
+        Box(modifier.heightIn(min = Size.touch)) { Text(text, maxLines = 1) }
+        return
     }
     BasicTextField(
         state = input.text,

@@ -3,6 +3,7 @@ package cn.anitabi.navigator.ui.map
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,11 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -45,6 +48,8 @@ import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.TourLeg
 import cn.anitabi.navigator.core.model.TourPlan
+import cn.anitabi.navigator.core.model.RouteEndpoints
+import cn.anitabi.navigator.core.model.endpoints
 import cn.anitabi.navigator.core.model.TravelMode
 import cn.anitabi.navigator.core.model.placesInOrder
 import cn.anitabi.navigator.core.model.requiresBaiduTiles
@@ -81,7 +86,9 @@ internal data class RouteMapContent(
     val firstNumber: Int = 1,
     /** The places already reached. They matter least on the map, so where stops overlap they lie at the bottom. */
     val reachedIds: Set<String> = emptySet(),
+    val endpoints: RouteEndpoints = RouteEndpoints(),
 ) {
+    val numbers = if (numbered) endpoints.numbers(stops, firstNumber) else List(stops.size) { null }
     /** The colours of the rides, worked out once and not on every step of the user. */
     val paints: TripPaints by lazy { TripPaints(legs) }
     val hasBaiduLeg = legs.any { it.requiresBaiduTiles }
@@ -98,6 +105,7 @@ internal fun routeMapContent(plan: TourPlan, completedIds: Set<String> = emptySe
             plan.mode == TravelMode.TRANSIT,
             firstNumber = firstStopNumber(plan, completedIds),
             reachedIds = completedIds,
+            endpoints = plan.schedule.endpoints(),
         )
     }
 
@@ -115,7 +123,8 @@ internal fun tripMapContent(plan: TourPlan, completedIds: Set<String>): RouteMap
 internal fun firstStopNumber(plan: TourPlan, completedIds: Set<String>): Int {
     if (completedIds.isEmpty()) return 1
     val inOrder = plan.orderedPoints.mapTo(HashSet(), PilgrimagePoint::id)
-    return 1 + plan.selectedPoints.count { it.id in completedIds && it.id !in inOrder }
+    val endpoints = plan.schedule.endpoints()
+    return 1 + plan.selectedPoints.count { it.id in completedIds && it.id !in inOrder && endpoints.label(it.id) == null }
 }
 
 /** Stops before a route exists. Every place shares the one WGS-84 map. */
@@ -156,6 +165,7 @@ private class LiveRouteMap {
     var map by mutableStateOf<MapLibreMap?>(null)
         private set
     var style by mutableStateOf<Style?>(null)
+    var camera by mutableStateOf<RoutePose?>(null)
 
     fun start(ready: MapLibreMap) {
         ready.uiSettings.isRotateGesturesEnabled = false
@@ -246,25 +256,40 @@ internal fun RouteMap(
 internal object MapLibreRouteHost : RouteMapHost {
     @Composable
     override fun render(page: RoutePage, modifier: Modifier): RouteView? {
+        val context = LocalContext.current
+        var software by remember(context) { mutableStateOf(!MapLibreRuntime.isRendererSupported(context)) }
+        if (software) return flatRouteMap(page, modifier)
         val live = remember { LiveRouteMap() }
         val session = remember(live.map) {
             live.map?.let { RouteMapSession(MapLibreRouteCamera(it), left = page.last.position) }
         }
+        val stops = remember(live.map) { live.map?.let(::MapLibreStops) }
         MapLibreMapView(
             darkTheme = LocalAppColors.current.isDark,
             modifier = modifier,
             onMapReady = live::start,
             onStyleLoaded = { _, loaded -> live.style = loaded },
-            onUnavailable = live::stop,
+            onUnavailable = { live.stop(); software = true },
             onViewportSizeChanged = { width, height -> page.onSize(IntSize(width, height)) },
             isPlaced = session?.isPlaced == true,
             messagePadding = page.padding,
             creditObstacles = page.creditObstacles,
+            markers = {
+                if (stops != null && (!page.customStops || page.guidance != null)) {
+                    val markers = rememberRouteMarkers(page)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val bearing = live.camera?.bearing?.toFloat() ?: 0f
+                        markers.draw(drawContext.canvas.nativeCanvas, stops, page, bearing)
+                    }
+                }
+            },
         )
         if (!page.customStops) DrawnRoute(live.style, page.content, page.guidance?.legIndex)
-        MapMoves(live.map, page.onMoved) { page.movedTo(it, session?.isPlaced == true) }
-        page.guidance?.let { GuidedUser(live.style, page.content, it, page.location, page.heading) }
-        val stops = remember(live.map) { live.map?.let(::MapLibreStops) }
+        MapMoves(live.map, page.onMoved) {
+            live.camera = it
+            page.movedTo(it, session?.isPlaced == true)
+        }
+        page.guidance?.let { GuidedUser(live.style, page.content, it, page.location) }
         return session?.let { RouteView(it, stops.takeIf { live.style != null }) }
     }
 }
@@ -302,34 +327,26 @@ private fun BoxScope.ShowAllPill(look: FreeLook, hasRoute: Boolean, room: RouteR
     }
 }
 
-/** The legs and stops, drawn again on every new style, which comes without them. */
+/** The legs are drawn again on every new style. Markers stay above the native view. */
 @Composable
 private fun DrawnRoute(style: Style?, content: RouteMapContent, legUnderWay: Int?) {
-    val density = LocalDensity.current
     val colors = routeColors()
-    val stopIcons = remember(content.stops.size, content.numbered, content.firstNumber, colors, density) {
-        List(content.stops.size) { index ->
-            stopBitmap((content.firstNumber + index).takeIf { content.numbered }, density, colors)
-        }
-    }
-    LaunchedEffect(style, content, colors, stopIcons, legUnderWay) {
+    LaunchedEffect(style, content, colors, legUnderWay) {
         val loaded = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        runCatching { drawRoute(loaded, content, colors, stopIcons, legUnderWay) }
+        runCatching { drawRoute(loaded, content, colors, emptyList(), legUnderWay) }
             .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
     }
 }
 
-/** Draws the user's dot with its arrow, and how much of the leg under way is behind them. */
+/** Keeps the accuracy disc and the passed segment on the route. */
 @Composable
 private fun GuidedUser(
     style: Style?,
     content: RouteMapContent,
     guidance: MapGuidance,
     location: State<GeoPoint?>,
-    heading: State<Float?>,
 ) {
     val dark = LocalAppColors.current.isDark
-    val density = LocalDensity.current.density
     val colors = routeColors()
     val haloMeters = rememberAccuracyHaloMeters(guidance.accuracyMeters.takeIf { guidance.location != null })
     LaunchedEffect(style, content, colors, guidance.legIndex, guidance.position) {
@@ -337,14 +354,11 @@ private fun GuidedUser(
         runCatching { drawLegUnderWay(loaded, content, colors, guidance.legIndex, guidance.position) }
             .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
     }
-    LaunchedEffect(style, guidance.isApproximate, dark, density) {
+    LaunchedEffect(style, dark, location) {
         val loaded = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        runCatching { addUserImages(loaded, density, dark) }
-            .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
         val haloColor = discoveryUserLocationColor(dark)
-        // Read here, not in composition: the point and the heading change on every frame.
-        snapshotFlow { Triple(location.value, heading.value, haloMeters.value) }.collect { (point, facing, radius) ->
-            runCatching { drawUser(loaded, RouteUser(point, facing, guidance.isApproximate, radius, haloColor)) }
+        snapshotFlow { location.value to haloMeters.value }.collect { (point, radius) ->
+            runCatching { drawUserAccuracy(loaded, point, radius, haloColor) }
                 .onFailure { Log.w(LOG_TAG, "DRAW failed (${it.javaClass.name})") }
         }
     }
@@ -356,7 +370,7 @@ private fun GuidedUser(
  * The map's own word for that gets lost while the camera follows, see [MapMoves].
  */
 @Composable
-private fun Modifier.onFingers(onTouch: (Boolean) -> Unit, onSecond: () -> Unit): Modifier {
+internal fun Modifier.onFingers(onTouch: (Boolean) -> Unit, onSecond: () -> Unit = {}): Modifier {
     val touched by rememberUpdatedState(onTouch)
     val second by rememberUpdatedState(onSecond)
     return pointerInput(Unit) {

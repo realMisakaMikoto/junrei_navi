@@ -3,6 +3,9 @@ package cn.anitabi.navigator.ui.discovery.map
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -10,7 +13,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import cn.anitabi.navigator.AnitabiApplication
 import cn.anitabi.navigator.BuildConfig
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -71,6 +81,21 @@ internal fun DiscoveryMarkersEffect(
         (context.applicationContext as? AnitabiApplication)?.discoveryDiagnostics else null
     val covers = remember { DiscoveryCovers() }
     DiscoveryCoverLoader(covers, state.viewport, scene, imageRetryRevision)
+    val view = state.viewport
+    if (view.clusters.isNotEmpty() && !state.cameraMoving && view.cameraRevision == state.cameraRevision) {
+        for (placement in view.avatars) {
+            val look = remember(placement, covers.revision, scene.imagesEnabled, scene.fontDensity, scene.darkTheme) {
+                placement.look(covers.images, scene)
+            }
+            val image = remember(look) {
+                discoveryAvatarArtwork(look.title, look.color, look.cover, scene.fontDensity, look.dark).bitmap.asImageBitmap()
+            }
+            val box = placement.bounds
+            Image(image, look.title, Modifier.offset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }
+                .size((image.width / scene.density).dp, (image.height / scene.density).dp)
+                .semantics { onClick("查看作品") { events.value.onSubjectClick(placement.avatar.subjectId); true } })
+        }
+    }
     val visual = remember(session) { if (diagnostics != null) mutableMapOf<String, DiscoveryVisualMarker>() else null }
     LaunchedEffect(session, state.viewport, scene.focusedPointId, scene.selectedIds, state.displayPoints, scene.points,
         covers.revision, scene.darkTheme, scene.imagesEnabled, scene.fontDensity) {
@@ -79,12 +104,15 @@ internal fun DiscoveryMarkersEffect(
         val specs = withContext(Dispatchers.Default) { markerSpecs(viewport, state.displayPoints, covers.images, scene) }
         try {
             trace.measure(DiscoveryLoadPhase.MARKER_UPDATE, specs.size.toLong()) {
-                specs.forEachCooperatively(trace) { spec ->
+                // Counted views draw both covers and highlights above the map. Do not leave a second
+                // native hit target behind when a cover moves or the view returns to street level.
+                val native = if (viewport.clusters.isEmpty()) specs else emptyList()
+                native.forEachCooperatively(trace) { spec ->
                     val artwork = active.markers.upsert(spec) ?: return@forEachCooperatively
                     trace.increment(DiscoveryLoadCounter.MARKER_UPDATE_COUNT)
                     visual?.set(spec.id, DiscoveryVisualMarker(spec.coordinate, artwork, 1, (spec.look as? AvatarLook)?.cover != null))
                 }
-                active.markers.retain(specs.mapTo(HashSet()) { it.id }).forEach { visual?.remove(it) }
+                active.markers.retain(native.mapTo(HashSet()) { it.id }).forEach { visual?.remove(it) }
             }
             if (viewport.inputs == null || viewport.inputs !== state.currentInputs) return@LaunchedEffect
             markCommitted(trace, viewport, specs)
@@ -144,6 +172,12 @@ private fun DiscoveryCoverLoader(covers: DiscoveryCovers, viewport: DiscoveryVie
 private data class AvatarLook(val title: String, val color: Int, val cover: Bitmap?, val dark: Boolean, val density: Float, val fontScale: Float)
 private data class HighlightLook(val color: Int, val selected: Boolean, val dark: Boolean, val density: Float)
 
+private fun DiscoveryAvatarPlacement.look(images: DiscoveryCoverCache, scene: DiscoveryMapScene): AvatarLook {
+    val cover = if (!scene.imagesEnabled) null
+    else AnitabiImageReference.request(coverUrl, AnitabiImageVariant.THUMBNAIL)?.let(images::get)
+    return AvatarLook(title, colorArgb, cover, scene.darkTheme, scene.density, scene.fontDensity.fontScale)
+}
+
 private fun markerSpecs(
     viewport: DiscoveryViewportDots,
     displayPoints: Map<String, GeoPoint>,
@@ -152,13 +186,12 @@ private fun markerSpecs(
 ): List<DiscoveryMarkerSpec> {
     val avatars = viewport.avatars.mapNotNull { placement ->
         val coordinate = displayPoints[placement.avatar.anchorId] ?: return@mapNotNull null
-        val cover = if (!scene.imagesEnabled) null
-        else AnitabiImageReference.request(placement.coverUrl, AnitabiImageVariant.THUMBNAIL)?.let(images::get)
-        val look = AvatarLook(placement.title, placement.colorArgb, cover, scene.darkTheme, scene.density, scene.fontDensity.fontScale)
+        val look = placement.look(images, scene)
         DiscoveryMarkerSpec(placement.avatar.markerId, coordinate, placement.title, onTop = false, look) {
-            discoveryAvatarArtwork(placement.title, placement.colorArgb, cover, scene.fontDensity, scene.darkTheme)
+            discoveryAvatarArtwork(placement.title, placement.colorArgb, look.cover, scene.fontDensity, scene.darkTheme)
         }
     }
+    if (viewport.clusters.isNotEmpty()) return avatars
     val highlightIds = discoveryHighlightIds(scene.focusedPointId, scene.selectedIds, viewport.ids)
     val byId = if (highlightIds.isEmpty()) emptyMap()
     else HashSet(highlightIds).let { wanted -> scene.points.filter { it.id in wanted }.associateBy { it.id } }

@@ -2,8 +2,24 @@ package cn.anitabi.navigator.ui.discovery.map
 
 import cn.anitabi.navigator.core.model.GeoPoint
 
-/** The closest zoom counts as reached a little early: SDKs stop just short of it. */
-private const val MAX_ZOOM_EPSILON = .1f
+/** A country-scale group should narrow the search before opening a list of thousands of shots. */
+internal fun DiscoveryMapSession.openGroup(
+    group: DiscoveryCluster, displayPoints: Map<String, GeoPoint>, events: DiscoveryMapEvents,
+) {
+    val at = displayPoints[group.anchor.id] ?: return
+    val zoom = map.camera().zoom
+    when {
+        group.ids.size == 1 -> events.onPointClick(group.anchor.id)
+        group.ids.size <= group.listLimit || zoom >= map.maxZoom - .1f -> {
+            val snapshot = dots.snapshot
+            events.onOverlapClick(group.ids.sortedByDescending { id -> snapshot.indexOf(id)?.let(snapshot::rankAt) ?: 0 })
+        }
+        else -> {
+            events.onManualMove()
+            map.animate(at, minOf(zoom + 2.5f, map.maxZoom), 300, onFinish = {}, onCancel = {})
+        }
+    }
+}
 
 /**
  * A work cover opens the work. A highlighted place opens that place, or the list of all places on
@@ -89,6 +105,6 @@ private fun DiscoveryMapSession.dotsNear(
     }
 }
 
-/** Dots this close cannot be told apart by zooming in, once the map is as close as it goes. */
+/** Tapping overlapping street dots offers the list at the current scale. */
 private fun DiscoveryMapSession.overlapPx(density: Float): Float =
-    if (map.camera().zoom >= map.maxZoom - MAX_ZOOM_EPSILON) DISCOVERY_TAP_OVERLAP_DP * density else 0f
+    maxOf(DISCOVERY_TAP_OVERLAP_DP * density, discoveryDotStyle(map.camera().zoom, density).outerRadiusPx * 1.5f)

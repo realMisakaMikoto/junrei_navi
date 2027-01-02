@@ -7,6 +7,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
@@ -36,9 +37,12 @@ internal class StreetNames(private val host: MapView, private val map: MapLibreM
         }
     private var waitingForTiles = true
     private var moving = false
+    private var touching = false
+    private var pending = false
     private val idle = MapLibreMap.OnCameraIdleListener { moving = false; queue() }
     private val motion = MapLibreMap.OnCameraMoveListener {
         moving = true
+        pending = false
         waitingForTiles = true
         if (labels.isNotEmpty()) {
             labels.clear()
@@ -53,7 +57,10 @@ internal class StreetNames(private val host: MapView, private val map: MapLibreM
             queue()
         }
     }
-    private val redraw = Runnable { if (isAttachedToWindow) runCatching { readLabels() } }
+    private val redraw = Runnable {
+        pending = false
+        if (isAttachedToWindow) runCatching { readLabels() }
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -72,10 +79,21 @@ internal class StreetNames(private val host: MapView, private val map: MapLibreM
         host.removeView(this)
     }
 
-    private fun queue() {
+    // A rendered-feature query can wait on the renderer long enough for a short press to
+    // become a long press. Let the SDK receive the whole gesture and confirm the tap first.
+    fun onTouch(down: Boolean) {
+        touching = down
+        if (!pending) return
+        if (down) removeCallbacks(redraw) else queue(ViewConfiguration.getDoubleTapTimeout().toLong())
+    }
+
+    private fun queue(delay: Long = 120L) {
         if (moving) return
+        pending = true
+        if (touching) return
         removeCallbacks(redraw)
-        postDelayed(redraw, 120)
+        // A complete frame queues a prompt read. Keep a fallback for partially offline maps.
+        postDelayed(redraw, if (waitingForTiles) 600L else delay)
     }
 
     private fun pixel(point: Point): PointF =

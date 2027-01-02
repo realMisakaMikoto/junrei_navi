@@ -724,7 +724,12 @@ class NavigationEngine(
         val rideLeft = onRide?.let { it.leftMeters.coerceAtLeast(minOf(STATION_RADIUS_METERS, it.lengthMeters)) }
         val legLeft = rideLeft ?: leg?.let { legMetersLeft(it, onRoute) } ?: 0.0
         val remaining = legLeft + plan.legs.drop(progress.legIndex + 1).sumOf(TourLeg::distanceMeters)
-        val guidance = leg?.let { guidanceFor(it, onRoute) }
+        val candidate = leg?.let { guidanceFor(it, onRoute) }
+        // A projected position can jump ahead of a turn before the missed-turn timer confirms it.
+        // Keep the step for a possible return fix, but never point back farther than this leg has left.
+        val confirmingPosition = candidate != null && (requestReroute || progress.offRouteSinceEpochMillis != null ||
+            candidate.distanceMeters?.let { it > legLeft + 0.5 } == true)
+        val guidance = candidate.takeUnless { confirmingPosition }
         val told = stepTold()
         val nearMark = if (isNearTurn(guidance, told)) NEAR_TURN_MARK else ""
         return NavigationUpdate(
@@ -736,7 +741,9 @@ class NavigationEngine(
             target = leg?.to,
             targetPointId = leg?.destinationPointId,
             remainingDistanceMeters = remaining,
-            instruction = guidance?.spoken() ?: leg?.steps?.getOrNull(progress.stepIndex)?.instruction.orEmpty(),
+            instruction = if (confirmingPosition) "" else guidance?.spoken()
+                ?: leg?.steps?.getOrNull(progress.stepIndex)?.instruction.orEmpty(),
+            confirmingPosition = confirmingPosition,
             requestReroute = requestReroute,
             announcementKey = "${progress.state}:${progress.legIndex}:$told$nearMark",
             guidance = guidance,

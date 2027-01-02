@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.anitabi.navigator.ui.discovery.DiscoveryLocationSource
 import cn.anitabi.navigator.ui.discovery.DiscoveryViewModel
 import cn.anitabi.navigator.ui.AppShell
+import cn.anitabi.navigator.ui.plannerFactory
 import kotlinx.coroutines.flow.update
 
 class MainActivity : ComponentActivity() {
@@ -54,14 +55,7 @@ class MainActivity : ComponentActivity() {
         )
     }
     private val plannerViewModel by viewModels<PlannerViewModel> {
-        PlannerViewModel.Factory(
-            planner = container.tourPlanner,
-            repository = container.tourRepository,
-            locationProvider = container.locationProvider,
-            draftRepository = container.plannerDraftRepository,
-            classify = container.territoryClassifier::classify,
-            isOffline = container::isOffline,
-        )
+        container.plannerFactory(container.plannerDraftRepository)
     }
     private val navigationViewModel by viewModels<NavigationViewModel> {
         NavigationViewModel.Factory(application, container.tourRepository, container.tourPlanner, container.transitLiveApi)

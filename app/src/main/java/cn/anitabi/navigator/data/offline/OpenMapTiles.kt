@@ -61,6 +61,26 @@ internal class OpenMapTiles(private val context: Context, private val root: File
 
     private fun url(path: String) = if (path.startsWith("fonts/")) "$SOURCE/$path" else version() + path
 
+    /** A single visible tile for the software map. Never turn ordinary browsing into an offline download. */
+    fun visibleTile(path: String): ByteArray? {
+        val saved = file(path)
+        if (saved.isFile) {
+            try {
+                return unpack(saved.inputStream().use { it.boundedBytes(MAX_PBF) })
+            } catch (_: IOException) {
+                // A partial local tile must not prevent an online retry.
+            }
+        }
+        if (isPhoneOffline(context)) return null
+        val request = Request.Builder().url(url(path)).build()
+        return downloader.newCall(request).execute().use { response ->
+            if (response.code == 204) return@use byteArrayOf()
+            if (response.code == 404) updated = 0L
+            if (!response.isSuccessful) return@use null
+            unpack(response.body.byteStream().boundedBytes(16_000_000))
+        }
+    }
+
     /** Save the compressed bytes and count what was actually transferred, including letters. */
     fun fetch(path: String, budget: Long): Long {
         val target = file(path)

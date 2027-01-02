@@ -41,6 +41,7 @@ import cn.anitabi.navigator.ui.design.ReorderState
 import cn.anitabi.navigator.ui.design.ReorderableRow
 import cn.anitabi.navigator.ui.design.Size
 import cn.anitabi.navigator.ui.design.Space
+import cn.anitabi.navigator.core.model.endpoints
 import cn.anitabi.navigator.ui.design.StopMark
 import cn.anitabi.navigator.ui.design.TimelineEnd
 import cn.anitabi.navigator.ui.design.TimelineRow
@@ -70,19 +71,25 @@ internal fun rememberStopOrder(state: PlannerUiState, list: LazyListState, onMov
 internal fun LazyListScope.stopOrder(state: PlannerUiState, reorder: ReorderState) {
     val movable = state.movablePlaces()
     val goesBack = state.endPolicy == EndPolicy.RETURN_TO_START
+    val endpoints = state.schedule.endpoints()
+    val numbers = endpoints.numbers(state.draftOrder)
     if (state.startPoint == null) item(key = "order:start") {
-        TimelineEnd(state.manualOrigin?.name ?: PlannerCopy.START_CURRENT, isStart = true, rowMotion())
+        TimelineEnd(state.manualOrigin?.let { "起点 · ${it.name}" } ?: PlannerCopy.START_CURRENT, isStart = true, rowMotion())
     }
     itemsIndexed(state.draftOrder, key = { _, point -> point.id }) { index, point ->
         val isFirst = index == 0 && state.startPoint != null
         val isLast = index == state.draftOrder.lastIndex && !goesBack
-        if (state.draftOrder.size == 1) {
+        val number = numbers[index]
+        if (number == null) {
+            TimelineEnd("${endpoints.label(point.id)} · ${placeNameOf(point.name).name}",
+                isStart = point.id == endpoints.origin, rowMotion())
+        } else if (state.draftOrder.size == 1) {
             OnlyStop(point, isFirst, isLast)
         } else {
             ReorderStopRow(
                 point = point,
-                index = index,
-                count = state.draftOrder.size,
+                number = number,
+                count = numbers.count { it != null },
                 isFirst = isFirst,
                 isLast = isLast,
                 isLocked = index !in movable,
@@ -113,7 +120,7 @@ private fun LazyItemScope.OnlyStop(point: PilgrimagePoint, isFirst: Boolean, isL
 @Composable
 private fun LazyItemScope.ReorderStopRow(
     point: PilgrimagePoint,
-    index: Int,
+    number: Int,
     count: Int,
     isFirst: Boolean,
     isLast: Boolean,
@@ -128,7 +135,7 @@ private fun LazyItemScope.ReorderStopRow(
         reorder = reorder,
         enabled = canMove,
         modifier = Modifier.semantics(mergeDescendants = true) {
-            stateDescription = if (isLocked) PreviewCopy.ORDER_LOCKED else OrderCopy.position(index + 1, count)
+            stateDescription = if (isLocked) PreviewCopy.ORDER_LOCKED else OrderCopy.position(number, count)
             customActions = listOfNotNull(
                 CustomAccessibilityAction(PreviewCopy.MOVE_UP) { reorder.nudge(point.id, -1); true }.takeIf { canMoveUp },
                 CustomAccessibilityAction(PreviewCopy.MOVE_DOWN) { reorder.nudge(point.id, 1); true }.takeIf { canMoveDown },
@@ -136,7 +143,7 @@ private fun LazyItemScope.ReorderStopRow(
         },
     ) { inTheAir ->
         TimelineRow(
-            number = index + 1,
+            number = number,
             mark = StopMark.AHEAD,
             // Nothing joins a stop in the air to the ones it passes.
             first = inTheAir || isFirst,

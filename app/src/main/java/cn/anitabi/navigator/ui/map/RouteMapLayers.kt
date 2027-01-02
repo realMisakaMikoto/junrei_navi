@@ -5,9 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withRotation
 import cn.anitabi.navigator.core.model.GeoPoint
 import cn.anitabi.navigator.core.navigation.RoutePosition
 import cn.anitabi.navigator.ui.design.LocalAppColors
@@ -41,18 +44,15 @@ private const val PASSED_SOURCE = "route-passed"
 private const val LINE_SOURCE = "route-lines"
 private const val LEG_SOURCE = "route-leg"
 private const val STOP_SOURCE = "route-stops"
-private const val USER_SOURCE = "route-user"
 private const val USER_HALO_SOURCE = "route-user-halo"
 private const val USER_HALO_LAYER = "route-user-halo"
 private const val STOP_LAYER = "route-stop"
-private const val USER_LAYER = "route-user"
 private const val STOP_IMAGE_PREFIX = "route-stop:"
 private const val PROPERTY_WALK = "walk"
 private const val PROPERTY_PART = "part"
 private const val PROPERTY_COLOR = "color"
 private const val PROPERTY_IMAGE = "image"
 private const val PROPERTY_LEVEL = "level"
-private const val PROPERTY_HEADING = "heading"
 
 /** The user's dot is looked at from arm's length while moving, so it is larger than on the discovery map. */
 internal const val USER_SCALE = 1.3f
@@ -62,13 +62,6 @@ private fun partExpression(value: (RoutePart) -> Float): Expression = match(
     literal(value(RoutePart.PLAIN)),
     *RoutePart.entries.filter { it != RoutePart.PLAIN }.map { stop(it.key, value(it)) }.toTypedArray(),
 )
-
-/** How the user's position is drawn: a dot with an arrow where the user faces, a dot alone, or a ring. */
-private enum class UserImage(val key: String, val hasArrow: Boolean, val isRing: Boolean) {
-    FACING("route-user:facing", hasArrow = true, isRing = false),
-    DOT("route-user:dot", hasArrow = false, isRing = false),
-    ROUGH("route-user:rough", hasArrow = false, isRing = true),
-}
 
 @Composable
 internal fun routeColors(): RouteColors {
@@ -82,7 +75,8 @@ internal fun drawRoute(style: Style, content: RouteMapContent, colors: RouteColo
     stopIcons.forEachIndexed { index, icon -> style.addImage("$STOP_IMAGE_PREFIX$index", icon) }
 
     val drawing = content.drawing(colors, legUnderWay)
-    val stops = drawing.pins.mapIndexed { index, stop ->
+    val stops = stopIcons.indices.map { index ->
+        val stop = drawing.pins[index]
         Feature.fromGeometry(stop.point.point()).apply {
             addStringProperty(PROPERTY_IMAGE, "$STOP_IMAGE_PREFIX$index")
             addNumberProperty(PROPERTY_LEVEL, stop.level)
@@ -101,37 +95,55 @@ internal fun drawLegUnderWay(style: Style, content: RouteMapContent, colors: Rou
     style.setFeatures(LEG_SOURCE, listOfNotNull(progress.ahead?.feature()))
 }
 
-/** Puts the pictures of the user's position into the style, once for each theme. */
-internal fun addUserImages(style: Style, density: Float, dark: Boolean) {
-    UserImage.entries.forEach { image ->
-        val artwork = discoveryUserLocationArtwork(
-            DiscoveryUserLocationStyle(density * USER_SCALE, dark, headingAvailable = image.hasArrow, approximate = image.isRing),
-        )
-        style.addImage(image.key, artwork.bitmap)
+/** Draw on the same projection used for taps. Some OpenGL drivers drop every symbol texture
+ * while still displaying the streets and the line. The two renderers share the same marker art. */
+@Composable
+internal fun rememberRouteMarkers(page: RoutePage): RouteMarkers {
+    val density = LocalDensity.current
+    val colors = routeColors()
+    val stops = remember(page.customStops, page.content, colors, density) {
+        if (page.customStops) emptyList() else {
+            val levels = page.content.stopLevels()
+            val images = page.content.numbers.distinct().associateWith { stopBitmap(it, density, colors) }
+            page.content.stops.indices.sortedBy { levels[it] }.map { index ->
+                page.content.stops[index].coordinate to images.getValue(page.content.numbers[index])
+            }
+        }
+    }
+    val approximate = page.guidance?.isApproximate
+    return remember(stops, density, colors.isDark, approximate) {
+        fun user(arrow: Boolean) = discoveryUserLocationArtwork(
+            DiscoveryUserLocationStyle(density.density * USER_SCALE, colors.isDark, arrow, approximate == true),
+        ).bitmap
+        RouteMarkers(stops, if (approximate != null) user(false) else null, if (approximate == false) user(true) else null)
     }
 }
 
-/**
- * The user's position: a dot, with an arrow on the side the user faces as long as the heading is
- * known. A rough position is a ring, because it has no direction worth showing.
- */
-internal fun drawUser(style: Style, state: RouteUser) {
-    val (location, heading, isApproximate, haloMeters, haloColor) = state
-    ensureRouteLayers(style)
-    val image = when {
-        isApproximate -> UserImage.ROUGH
-        heading == null -> UserImage.DOT
-        else -> UserImage.FACING
-    }
-    style.getLayerAs<FillLayer>(USER_HALO_LAYER)?.setProperties(PropertyFactory.fillColor(haloColor))
-    style.getSourceAs<GeoJsonSource>(USER_HALO_SOURCE)?.setGeoJson(accuracyHalo(location, haloMeters))
-    val user = location?.let {
-        Feature.fromGeometry(it.point()).apply {
-            addStringProperty(PROPERTY_IMAGE, image.key)
-            addNumberProperty(PROPERTY_HEADING, heading?.mod(360f) ?: 0f)
+internal class RouteMarkers(
+    private val stops: List<Pair<GeoPoint, Bitmap>>,
+    private val dot: Bitmap?,
+    private val arrow: Bitmap?,
+) {
+    fun draw(canvas: Canvas, map: StopProjection, page: RoutePage, bearing: Float) {
+        for ((site, icon) in stops) {
+            val at = map.project(site) ?: continue
+            canvas.drawBitmap(icon, at.x - icon.width / 2f, at.y - icon.height / 2f, null)
+        }
+        val at = page.location.value?.let(map::project) ?: return
+        val heading = page.heading.value
+        val icon = arrow?.takeIf { heading != null } ?: dot ?: return
+        val angle = if (heading != null && arrow != null) heading - bearing else 0f
+        canvas.withRotation(angle, at.x, at.y) {
+            drawBitmap(icon, at.x - icon.width / 2f, at.y - icon.height / 2f, null)
         }
     }
-    style.setFeatures(USER_SOURCE, listOfNotNull(user))
+}
+
+/** The ground-scale accuracy disc stays underneath the route. */
+internal fun drawUserAccuracy(style: Style, point: GeoPoint?, meters: Float, color: Int) {
+    ensureRouteLayers(style)
+    style.getLayerAs<FillLayer>(USER_HALO_LAYER)?.setProperties(PropertyFactory.fillColor(color))
+    style.getSourceAs<GeoJsonSource>(USER_HALO_SOURCE)?.setGeoJson(accuracyHalo(point, meters))
 }
 
 private fun Style.setFeatures(source: String, features: List<Feature>) {
@@ -154,7 +166,7 @@ private fun dottedLayer(source: String) = "$source-dotted"
 
 private fun ensureRouteLayers(style: Style) {
     if (style.getSource(LINE_SOURCE) != null) return
-    listOf(QUIET_SOURCE, PASSED_SOURCE, LINE_SOURCE, LEG_SOURCE, STOP_SOURCE, USER_SOURCE, USER_HALO_SOURCE)
+    listOf(QUIET_SOURCE, PASSED_SOURCE, LINE_SOURCE, LEG_SOURCE, STOP_SOURCE, USER_HALO_SOURCE)
         .forEach { style.addSource(GeoJsonSource(it)) }
     // First, so the disc lies under the route, the stops and the user's dot.
     style.addLayer(FillLayer(USER_HALO_LAYER, USER_HALO_SOURCE).withProperties(PropertyFactory.fillOpacity(ACCURACY_HALO_OPACITY)))
@@ -167,17 +179,6 @@ private fun ensureRouteLayers(style: Style) {
             PropertyFactory.iconIgnorePlacement(true),
             // Icons with a higher key are drawn over the others.
             PropertyFactory.symbolSortKey(get(PROPERTY_LEVEL)),
-        ),
-    )
-    // The arrow turns with the map; the dot stays round when the map is tilted.
-    style.addLayer(
-        SymbolLayer(USER_LAYER, USER_SOURCE).withProperties(
-            PropertyFactory.iconImage(get(PROPERTY_IMAGE)),
-            PropertyFactory.iconRotate(get(PROPERTY_HEADING)),
-            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-            PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
-            PropertyFactory.iconAllowOverlap(true),
-            PropertyFactory.iconIgnorePlacement(true),
         ),
     )
 }

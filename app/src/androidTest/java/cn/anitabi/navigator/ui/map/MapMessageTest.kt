@@ -85,6 +85,14 @@ class MapMessageTest {
     }
 
     @Test
+    fun bothSourceLinesFitBetweenTheStatusBarAndTheExpandedCard() {
+        composeRule.setContentIn(360.dp, 32.dp) { MapCredits(false, {}) }
+        val text = composeRule.onNodeWithText("OpenFreeMap · © OpenMapTiles\n© OpenStreetMap", useUnmergedTree = true)
+        val layout = text.assertIsDisplayed().assertIsWhole().textLayout()
+        assertTrue(!layout.didOverflowHeight)
+    }
+
+    @Test
     fun largeCreditsWrapWithoutDroppingSourcesWhenSwitchingOffline() {
         var online by mutableStateOf(true)
         composeRule.setContentIn(320.dp, HEIGHT, fontScale = 2f) {

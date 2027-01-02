@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import cn.anitabi.navigator.core.model.NavigationState
-import cn.anitabi.navigator.core.model.PilgrimagePoint
 import cn.anitabi.navigator.core.model.StoredTourV2
 import cn.anitabi.navigator.core.model.isUnstarted
 import cn.anitabi.navigator.data.repository.PlannerDraftState
@@ -47,20 +46,14 @@ import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/**
- * The buttons for a saved trip, and right above them why one of them does nothing. [isAsking] says that
- * the question about the places chosen at home is open, which [onAsk] opens and closes.
- */
+/** Saved trips always open their own route, leaving the map selection in place. */
 @Composable
 internal fun SavedTripFooter(
     tour: SavedTour,
     runningTourId: String?,
-    placesAtStake: Int,
     refusal: String?,
     planFailure: String?,
     actions: SavedTripActions,
-    isAsking: Boolean,
-    onAsk: (Boolean) -> Unit,
 ) {
     val book = LocalBook.current
     val journal = book?.store?.state?.collectAsStateWithLifecycle()?.value
@@ -76,9 +69,6 @@ internal fun SavedTripFooter(
         if (resumeDay != null && book != null) book.plan(resumeDay, tour.title)
         else if (isTripOver(tour.storedTour)) repeat() else actions.onReplan(tour)
     }
-    if (isAsking && placesAtStake > 0) {
-        ReplaceChosenPlaces(placesAtStake, onConfirm = { onAsk(false); plan() }, onDismiss = { onAsk(false) })
-    }
     Column(Modifier.fillMaxWidth()) {
         if (anotherTripRunning(tour, runningTourId)) Notice(SavedTripCopy.ANOTHER_RUNNING, warning = true)
         if (tour.routingError != null) Notice(SavedTripCopy.CANNOT_RESTORE, warning = true)
@@ -88,7 +78,6 @@ internal fun SavedTripFooter(
         if (planFailure != null) {
             Notice(planFailure, Modifier.comingIntoSight().semantics { liveRegion = LiveRegionMode.Assertive }, warning = true)
         }
-        val request = { if (placesAtStake > 0) onAsk(true) else plan() }
         if (resumeDay != null && book != null) {
             val next = resumeDay.next.firstOrNull()
             val ready = hasSettledOn(resumeDay.id to next?.id, comesWithPage = true)
@@ -98,7 +87,7 @@ internal fun SavedTripFooter(
                     val now = Instant.now()
                     if (!changed && tour.routingError == null && canContinueTrip(tour.storedTour) &&
                         !resumeDay.returnElapsed(now)) actions.onResume(tour)
-                    else request()
+                    else plan()
                 }
             }
             TextAction(if (next == null) "手账已无待访机位 · 查看当天" else "手账下一站 · ${next.scene.name}", {
@@ -108,7 +97,7 @@ internal fun SavedTripFooter(
                 OutlineButton("重走全程", { if (ready) repeat() })
                 if (next != null || resumeDay.station != null) InkButton(label, resume)
             }
-        } else SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = request)
+        } else SavedTripButtons(tour, runningTourId, actions.onResume, onPlan = plan)
     }
 }
 
@@ -137,15 +126,6 @@ private fun SavedTripButtons(tour: SavedTour, runningTourId: String?, onResume: 
         )
     }
 }
-
-@Composable
-private fun ReplaceChosenPlaces(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) = InkDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(SavedTripCopy.REPLACE_TITLE) },
-    text = { Text(SavedTripCopy.replaceBody(count)) },
-    confirmButton = { DialogAction(SavedTripCopy.REPLACE, onConfirm, warning = true) },
-    dismissButton = { DialogAction(CommonCopy.CANCEL, onDismiss) },
-)
 
 /**
  * Asks once, for as long as [isAsking] says, and then deletes. Nothing brings a deleted trip back, so
@@ -186,15 +166,9 @@ internal fun DeleteTripAction(
     )
 }
 
-/** Places chosen at home that no saved trip has: gone for good once another trip's take their place. */
+/** Number of pending places in the map selection, excluding linked trips. */
 internal fun PlannerDraftState.placesNotYetInATrip(): Int =
     draft?.takeIf { it.generatedTourId == null && it.sourceTourId == null }?.selectedPoints?.size ?: 0
-
-/** How many chosen places planning [trip] anew would take away. None while the trip has them all itself. */
-internal fun PlannerDraftState.placesLostTo(trip: SavedTour): Int {
-    val inTrip = trip.storedTour.selectedPoints.mapTo(HashSet(), PilgrimagePoint::id)
-    return if (draft?.selectedPoints.orEmpty().all { it.id in inTrip }) 0 else placesNotYetInATrip()
-}
 
 /**
  * A trip under way goes on where it was. So does one stopped with "结束": it is saved as planned

@@ -92,15 +92,14 @@ internal fun FootprintsPage(book: Book, journal: Journal) {
 @Composable
 private fun WorkCard(book: Book, work: WorkProgress) {
     val c = LocalAppColors.current
-    val fraction = work.total?.let { work.collected.toFloat() / it }
     Column(Modifier.fillMaxWidth().padding(vertical = Space.s).clip(Shapes.card).background(c.surfaceMuted)
         .testTag("journal_progress_${work.work}").clickable { book.open(Page.History(work.work)) }
         .padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Text(work.title, style = MaterialTheme.typography.titleMedium, color = c.ink)
-        if (fraction != null) {
-            Text("已拍 ${work.collected}/${work.total} · ${(fraction * 100).toInt()}%",
+        if (work.total != null) {
+            Text("已拍 ${work.collected}/${work.total} · ${progressPercent(work.collected, work.total)}",
                 style = MaterialTheme.typography.bodyLarge, color = c.ink)
-            InkProgress(fraction = fraction, height = 6.dp)
+            InkProgress(fraction = work.collected.toFloat() / work.total, height = 6.dp)
         } else {
             Text("已拍 ${work.collected} · 总数暂不可用", style = MaterialTheme.typography.bodyLarge, color = c.ink)
         }

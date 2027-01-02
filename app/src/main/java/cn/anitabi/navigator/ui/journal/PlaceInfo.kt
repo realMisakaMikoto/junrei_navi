@@ -9,6 +9,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.anitabi.navigator.core.model.GeoPoint
@@ -89,7 +90,7 @@ internal fun PlaceInfo(book: Book, site: Scene) {
 @Composable
 internal fun Destinations(
     book: Book, query: String, near: GeoPoint?, stationOnly: Boolean = false, limit: Int = 6,
-    choose: (Destination) -> Unit,
+    leadWithResult: Boolean = false, choose: (Destination) -> Unit,
 ) {
     val areas by book.app.placeGuide.areas.collectAsStateWithLifecycle()
     var filter by rememberSaveable(stationOnly) { mutableStateOf(DestinationType.ALL) }
@@ -100,7 +101,16 @@ internal fun Destinations(
         value = book.app.placeGuide.search(query.trim(), near, type, limit)
     }
     val results = list
+    @Composable
+    fun result(place: Destination, index: Int) {
+        val distance = near?.let { TourOptimizer.haversineMeters(it, place.coordinate) }
+        val detail = listOfNotNull(place.operator ?: if (place.station) "车站" else "住宿",
+            areas?.label(place.coordinate), distance?.let { "直线 " + CommonCopy.distance(it) }).joinToString(" · ")
+        ListRow(place.label, { choose(place) }, Modifier.testTag("local_place_$index"), subtitle = detail)
+    }
     Column {
+        val first = leadWithResult && !results.isNullOrEmpty()
+        if (first) result(requireNotNull(results).first(), 0)
         if (!stationOnly) Segmented(listOf("全部", "车站", "住宿"), filter.ordinal, { filter = DestinationType.entries[it] })
         if (results == null) Notice("正在本机查找…")
         else if (results.isEmpty() && query.isBlank() && near == null) Notice("输入车站或住宿名，也可直接在地图选取。")
@@ -111,16 +121,13 @@ internal fun Destinations(
         })
         else {
             val around = near?.let { areas?.label(it) }
-            SectionTitle(when {
+            if (!first) SectionTitle(when {
                 query.isNotBlank() -> "选择地点"
                 around != null -> "附近地点 · $around"
                 else -> "附近地点"
             })
-            results.forEach { place ->
-                val distance = near?.let { TourOptimizer.haversineMeters(it, place.coordinate) }
-                val detail = listOfNotNull(place.operator ?: if (place.station) "车站" else "住宿",
-                    areas?.label(place.coordinate), distance?.let { "直线 " + CommonCopy.distance(it) }).joinToString(" · ")
-                ListRow(place.label, { choose(place) }, subtitle = detail)
+            results.forEachIndexed { index, place ->
+                if (!first || index != 0) result(place, index)
             }
             val uri = LocalUriHandler.current
             if (results.any { !it.key.startsWith("g") }) TextAction("© OpenStreetMap 贡献者 · $GUIDE_DATE",

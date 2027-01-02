@@ -96,6 +96,7 @@ object ImageCopy {
 
 /** Shown in place of a map that could not start. */
 object MapCopy {
+    const val LOADING = "正在加载地图…"
     const val MAP_DOWN = "地图暂时无法加载"
     const val KEPT = "地点、行程和导航进度都还在，请稍后重试"
 

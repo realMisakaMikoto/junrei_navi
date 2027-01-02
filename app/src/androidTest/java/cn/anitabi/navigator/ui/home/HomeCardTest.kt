@@ -202,7 +202,7 @@ class HomeCardTest {
         composeRule.mainClock.advanceTimeBy(1_000)
         button.performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(emptySet<String>(), harness.selectedIds) }
-        button.assert(hasText(WorkCopy.ADD_ALL))
+        button.assert(hasText(WorkCopy.addAll(all.size)))
     }
 
     @Test

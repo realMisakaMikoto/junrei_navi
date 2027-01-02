@@ -15,9 +15,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -55,6 +58,7 @@ import cn.anitabi.navigator.ui.copy.ImageCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.discovery.map.NativeMap
 import cn.anitabi.navigator.ui.discovery.map.NativeTouch
+import cn.anitabi.navigator.ui.discovery.map.discoveryUserLocationColor
 import cn.anitabi.navigator.ui.settings.MapSources
 import cn.anitabi.navigator.ui.tapOnScreen
 import cn.anitabi.navigator.ui.theme.AnitabiTheme
@@ -73,13 +77,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 
 /**
  * The real camera of a route map and fingers on it, on a phone held upright. The places are public
- * ones in Tokyo; this checks where the map looks, not what its tiles show.
+ * ones in Tokyo. Checks both the camera and the markers the user can actually see.
  */
 class RouteMapInstrumentedTest {
     @get:Rule val composeRule = createComposeRule()
@@ -89,6 +94,7 @@ class RouteMapInstrumentedTest {
     /** Read whenever the page is made; a change is seen by the next page, as when the phone is turned. */
     private var isOnItsSide = false
     private lateinit var root: View
+    private lateinit var colors: RouteColors
     private var places by mutableStateOf(listOf(station, palace))
     private var card by mutableStateOf(0.dp)
     private var banner by mutableStateOf(0.dp)
@@ -150,6 +156,38 @@ class RouteMapInstrumentedTest {
             SingletonImageLoader.setUnsafe(previous)
             loader.shutdown()
         }
+    }
+
+    @Test
+    fun routeNumberAndPositionRemainVisibleAfterPanning() {
+        guidance = guiding(GuidanceView.OVERVIEW)
+        val map = show()
+        awaitInSight(map)
+        fun checkMarkers() {
+            awaitRest(map)
+            val (user, stop, scale) = composeRule.runOnIdle {
+                val projection = MapLibreStops(map)
+                Triple(projection.project(station.coordinate), projection.project(palace.coordinate),
+                    nativeView().resources.displayMetrics.density)
+            }
+            composeRule.waitUntil(8_000) {
+                val image = composeRule.onNodeWithTag(MAP).captureToImage().toPixelMap()
+                // The test uses an approximate position (a hollow ring). Sample the ring and
+                // the solid part of the numbered stop, clear of the digit and its outline.
+                val blue = image[(user.x + 5f * USER_SCALE * scale).toInt(), user.y.toInt()]
+                val badge = image[(stop.x + 10f * scale).toInt(), stop.y.toInt()]
+                blue.toArgb() == discoveryUserLocationColor(colors.isDark) && badge.toArgb() == colors.stopFill
+            }
+        }
+        checkMarkers()
+        val before = composeRule.runOnIdle { map.cameraPosition }
+        composeRule.runOnIdle {
+            val center = checkNotNull(before.target)
+            val moved = LatLng(center.latitude + .001, center.longitude)
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(before).target(moved).build()))
+        }
+        awaitCamera(map) { !it.showsTheSameAs(before) }
+        checkMarkers()
     }
 
     @Test
@@ -367,6 +405,8 @@ class RouteMapInstrumentedTest {
             CompositionLocalProvider(LocalLifecycleOwner provides (newLife ?: LocalLifecycleOwner.current)) {
                 // As the card does, which stands below the map or beside it.
                 AnitabiTheme {
+                    val theme = routeColors()
+                    SideEffect { colors = theme }
                     if (navigation) NavigationWithMap()
                     else if (isOnItsSide) Row { Map() } else Column { Map() }
                 }
