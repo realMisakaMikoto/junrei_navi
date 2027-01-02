@@ -144,8 +144,8 @@ android {
         applicationId = "cn.anitabi.navigator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 50
-        versionName = "0.6.18"
+        versionCode = 51
+        versionName = "0.6.19"
 
         testInstrumentationRunner = "cn.anitabi.navigator.TestAnitabiRunner"
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")

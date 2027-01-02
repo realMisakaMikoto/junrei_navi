@@ -1,28 +1,45 @@
 package cn.anitabi.navigator.ui.map
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import cn.anitabi.navigator.security.AppAppearance
+import cn.anitabi.navigator.ui.assertIsWhole
+import cn.anitabi.navigator.ui.captureFrontendReview
 import cn.anitabi.navigator.ui.copy.CommonCopy
 import cn.anitabi.navigator.ui.copy.MapCopy
 import cn.anitabi.navigator.ui.copy.RouteMapCopy
 import cn.anitabi.navigator.ui.design.OutlineButton
 import cn.anitabi.navigator.ui.discovery.map.ScreenRect
 import cn.anitabi.navigator.ui.setContentIn
+import cn.anitabi.navigator.ui.textLayout
+import cn.anitabi.navigator.ui.theme.AnitabiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,6 +48,68 @@ import org.junit.Test
 /** What is said in place of a map has to stand where the card leaves it in sight. */
 class MapMessageTest {
     @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    fun compactCreditsKeepAFullTouchTargetAndAContrastingLogoInBothThemes() {
+        var theme by mutableStateOf(AppAppearance.LIGHT)
+        var opens = 0
+        composeRule.setContent {
+            AnitabiTheme(theme) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+                    MapCredits(true, { opens++ })
+                }
+            }
+        }
+        val button = composeRule.onNodeWithTag("map-credits")
+        val bounds = button.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$bounds", bounds.width <= 260.dp && bounds.height >= 48.dp)
+        val words = composeRule.onNodeWithText("© Mapbox · 改进地图\n© OpenStreetMap", useUnmergedTree = true)
+        assertEquals(2, words.assertIsWhole().textLayout().lineCount)
+        assertTrue(words.getUnclippedBoundsInRoot().height <= 28.dp)
+        val logo = composeRule.onNodeWithContentDescription("Mapbox", useUnmergedTree = true)
+        fun checkLogo(dark: Boolean) {
+            button.captureFrontendReview(if (dark) "credits-dark" else "credits-light")
+            val pixels = logo.assertIsDisplayed().captureToImage().toPixelMap()
+            assertTrue(pixels.height >= 30)
+            assertEquals(dark, pixels[0, 0].luminance() < .2f)
+            assertTrue((0 until pixels.width).any { x ->
+                val ink = pixels[x, pixels.height / 2].luminance()
+                if (dark) ink > .8f else ink < .2f
+            })
+        }
+        checkLogo(false)
+        composeRule.runOnIdle { theme = AppAppearance.DARK }
+        checkLogo(true)
+        button.performTouchInput { click(Offset(center.x, 2f)) }
+        composeRule.runOnIdle { assertEquals(1, opens) }
+    }
+
+    @Test
+    fun largeCreditsWrapWithoutDroppingSourcesWhenSwitchingOffline() {
+        var online by mutableStateOf(true)
+        composeRule.setContentIn(320.dp, HEIGHT, fontScale = 2f) {
+            MapCredits(online, {})
+        }
+        fun checkSources(text: String) {
+            val words = composeRule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+            val layout = words.assertIsWhole().textLayout()
+            // The semantics paragraph can span the whole constraint. Check the actual lines.
+            assertTrue(!layout.didOverflowHeight)
+            assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                val right = layout.getLineRight(line)
+                assertTrue("$text line $line ends at $right in ${layout.size}",
+                    layout.getLineLeft(line) >= 0f && right <= layout.size.width)
+            }
+        }
+        checkSources("© Mapbox · 改进地图\n© OpenStreetMap")
+        val logo = composeRule.onNodeWithContentDescription("Mapbox", useUnmergedTree = true)
+        val label = composeRule.onNodeWithText("© Mapbox", substring = true, useUnmergedTree = true)
+        assertTrue(logo.getUnclippedBoundsInRoot().bottom <= label.getUnclippedBoundsInRoot().top)
+        composeRule.runOnIdle { online = false }
+        composeRule.onNodeWithContentDescription("Mapbox", useUnmergedTree = true).assertDoesNotExist()
+        checkSources("OpenFreeMap · © OpenMapTiles\n© OpenStreetMap")
+    }
 
     @Test
     fun creditsFollowTheSheetAndClearButtonsWithoutLosingTheirAction() {
